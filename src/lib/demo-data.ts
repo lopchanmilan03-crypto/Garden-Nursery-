@@ -233,7 +233,7 @@ export const restaurant = {
   storyBody:
     "We keep the menu small on purpose. Herbs from the patio planters, Nepali beans in the pour-over, and enough quiet that you can finish a chapter or a call.",
   storyLong: [
-    "Anupam opened Garden Restaurant after years of serving friends on a Lazimpat terrace. The idea was never a busy floor — it was a garden cafe: leafy, slow, and open for coffee and a few honest plates.",
+    "Milan opened Garden Restaurant after years of serving friends on a Kathmandu terrace. The idea was never a busy floor — it was a garden cafe: leafy, slow, and open for coffee and a few honest plates.",
     "Guests come for filter coffee, chiya, and a short menu of garden salads, dal bhat, and momos. Laptops are welcome. Waiting lists are not. The patio is for conversation and calm work among the plants.",
     "Staff tools stay simple — table menus, a quiet kitchen pass, and gentle billing — so the room can stay peaceful while your coffee arrives warm.",
   ],
@@ -413,7 +413,7 @@ export const roleProfiles: RoleProfile[] = [
   {
     role: "owner",
     staffId: "st-owner",
-    displayName: "Anupam Bajracharya",
+    displayName: "Milan Lopchan",
     hint: "Dash, bills, stock, reports",
   },
   {
@@ -764,7 +764,7 @@ export const seedAttendance: AttendanceRecord[] = [
 export const seedStaff: StaffMember[] = [
   {
     id: "st-owner",
-    name: "Anupam Bajracharya",
+    name: "Milan Lopchan",
     role: "owner",
     shift: "Flexible",
     salary: 0,

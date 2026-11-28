@@ -187,10 +187,17 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
   const menuItems = withSeedRecipes(
     parsed.menuItems?.length ? parsed.menuItems : seed.menuItems,
   );
+  const staff = (parsed.staff?.length ? parsed.staff : seed.staff).map((m) =>
+    m.id === "st-owner" || m.role === "owner"
+      ? { ...m, name: "Milan Lopchan" }
+      : m,
+  );
+
   return {
     ...seed,
     ...parsed,
     menuItems,
+    staff,
     attendance: parsed.attendance?.length
       ? parsed.attendance
       : seed.attendance,
@@ -221,10 +228,14 @@ function sanitizeSession(
   session: OpsState["session"] | (AuthSession & { username?: string }) | null | undefined,
 ): AuthSession | null {
   if (!session?.role || !session.staffId || !session.displayName) return null;
+  const profile = sessionForRole(session.role);
   return {
     role: session.role,
     staffId: session.staffId,
-    displayName: session.displayName,
+    displayName:
+      session.staffId === "st-owner" || session.role === "owner"
+        ? profile?.displayName ?? "Milan Lopchan"
+        : session.displayName,
   };
 }
 
