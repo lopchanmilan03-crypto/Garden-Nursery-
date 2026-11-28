@@ -1525,9 +1525,64 @@ export function overheadSummary(
 ) {
   const monthly = overheads.reduce((s, o) => s + overheadLineAmount(o), 0);
   const daily = +(monthly / 30).toFixed(2);
-  const perUnit =
-    monthlyUnitVolume > 0 ? +(monthly / monthlyUnitVolume).toFixed(2) : 0;
-  return { monthly, daily, perUnit };
+  const volume = Math.max(1, monthlyUnitVolume);
+  const perUnit = +(monthly / volume).toFixed(2);
+  return { monthly, daily, perUnit, volume };
+}
+
+/**
+ * Estimate monthly dish volume from Dash sales history so overhead/unit
+ * stays sensible — never force admin to type volume=1.
+ */
+export function estimateMonthlyDishVolume(opts: {
+  orders: DemoOrder[];
+  dayHistory: DayRecord[];
+  menu: MenuItem[];
+  mtdSalesSeed: number;
+  todaySales: number;
+  monthlyOverhead: number;
+}): { volume: number; source: string; raw: number } {
+  const avgPrice =
+    opts.menu.length > 0
+      ? opts.menu.reduce((s, m) => s + m.price, 0) / opts.menu.length
+      : 200;
+
+  let unitsFromOrders = 0;
+  for (const o of opts.orders) {
+    if (o.status !== "paid" && o.status !== "served") continue;
+    for (const l of activeLines(o)) unitsFromOrders += l.qty;
+  }
+
+  const historySales = opts.dayHistory.reduce((s, d) => s + d.sales, 0);
+  const historyDays = Math.max(opts.dayHistory.length, 1);
+  const historyUnits = avgPrice > 0 ? historySales / avgPrice : 0;
+  const dailyFromHistory = historyUnits / historyDays;
+
+  const mtdSales = opts.mtdSalesSeed + opts.todaySales;
+  const mtdUnits = avgPrice > 0 ? mtdSales / avgPrice : 0;
+  // Rough days elapsed from seed MTD vs a full month of similar pace
+  const projectedFromMtd = Math.round(mtdUnits * (30 / 20));
+  const projectedFromHistory = Math.round(dailyFromHistory * 30);
+  const raw = Math.round(
+    Math.max(projectedFromMtd, projectedFromHistory, unitsFromOrders * 30, 1),
+  );
+
+  // Cap overhead share: don't let per-unit OH exceed ~40% of avg sell price
+  const maxOhShare = Math.max(avgPrice * 0.4, 20);
+  const minVolumeForSensibleOh =
+    opts.monthlyOverhead > 0
+      ? Math.ceil(opts.monthlyOverhead / maxOhShare)
+      : 1;
+  // Soft floor so a typo/tiny volume never shows NPR 65k true cost
+  const floor = Math.max(1500, minVolumeForSensibleOh);
+  const volume = Math.max(raw, floor);
+
+  const source =
+    historySales > 0
+      ? `from sales history (~${Math.round(dailyFromHistory)}/day × 30)`
+      : `from MTD sales ÷ avg ticket`;
+
+  return { volume, source, raw };
 }
 
 export type DishCostRow = {

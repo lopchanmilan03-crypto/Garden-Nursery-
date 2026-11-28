@@ -92,6 +92,7 @@ export function CostTargetsPanel() {
     updateMenuItem,
     addMenuItem,
     addIngredientPack,
+    removeIngredientPack,
     removeMenuItem,
   } = useOps();
   const [openId, setOpenId] = useState<string | null>("chiya");
@@ -262,7 +263,15 @@ export function CostTargetsPanel() {
         </p>
         <p className="mt-1 text-xs text-[var(--garden-ink)]/50">
           {formatNpr(oh.monthly)} / mo · ~{formatNpr(oh.daily)} / day · ~
-          {formatNpr(oh.perUnit)} / dish
+          {formatNpr(oh.perUnit)} overhead / dish
+        </p>
+        <p className="mt-2 rounded-xl bg-[var(--garden-fog)]/80 px-3 py-2 text-xs text-[var(--garden-ink)]/60">
+          Est.{" "}
+          <span className="font-semibold text-[var(--garden-deep)]">
+            {oh.volume.toLocaleString("en-NP")}
+          </span>{" "}
+          dishes / mo {oh.volumeSource}. Overhead share = monthly overhead ÷
+          that volume (never from a typed volume of 1).
         </p>
         <ul className="mt-3 space-y-3">
           {state.monthlyOverheads.map((row) => {
@@ -328,18 +337,6 @@ export function CostTargetsPanel() {
             );
           })}
         </ul>
-        <label className="mt-3 block text-[11px] text-[var(--garden-ink)]/50">
-          Monthly dish volume (for overhead / unit)
-          <SoftNumberInput
-            className={cn(fieldClass, "mt-1")}
-            value={state.costTargets.monthlyUnitVolume}
-            onCommit={(n) =>
-              updateCostTargets({
-                monthlyUnitVolume: Math.max(1, Math.round(n) || 1),
-              })
-            }
-          />
-        </label>
       </section>
 
       <section className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
@@ -360,14 +357,33 @@ export function CostTargetsPanel() {
                 key={pack.id}
                 className="rounded-xl bg-[var(--garden-fog)]/60 p-3"
               >
-                <input
-                  className={cn(fieldClass, "bg-white")}
-                  value={pack.name}
-                  onChange={(e) =>
-                    updateIngredientPack(pack.id, { name: e.target.value })
-                  }
-                  aria-label={`${pack.name} name`}
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    className={cn(fieldClass, "flex-1 bg-white")}
+                    value={pack.name}
+                    onChange={(e) =>
+                      updateIngredientPack(pack.id, { name: e.target.value })
+                    }
+                    aria-label={`${pack.name} name`}
+                  />
+                  <button
+                    type="button"
+                    className="shrink-0 text-xs font-semibold text-red-800"
+                    onClick={() => {
+                      if (
+                        typeof window !== "undefined" &&
+                        !window.confirm(
+                          `Delete pack “${pack.name}”? Removes it from any dishes too.`,
+                        )
+                      ) {
+                        return;
+                      }
+                      removeIngredientPack(pack.id);
+                    }}
+                  >
+                    Delete
+                  </button>
+                </div>
                 <div className="mt-2 grid grid-cols-3 gap-2">
                   <label className="text-[10px] text-[var(--garden-ink)]/45">
                     NPR / {pack.packLabel}
@@ -523,24 +539,12 @@ export function CostTargetsPanel() {
               className="w-full px-4 py-4 text-left"
               onClick={() => setOpenId(open ? null : dish.menuItemId)}
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--garden-leaf)]">
-                    {open ? "Tap to close" : "Tap for detail"}
-                  </p>
-                  <p className="mt-1 font-[family-name:var(--font-display)] text-xl text-[var(--garden-deep)]">
-                    {dish.name}
-                  </p>
-                </div>
-                <p
-                  className={cn(
-                    "shrink-0 font-[family-name:var(--font-display)] text-lg",
-                    dish.profitPerUnit >= 0
-                      ? "text-emerald-800"
-                      : "text-red-800",
-                  )}
-                >
-                  {formatNpr(dish.profitPerUnit)}
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--garden-leaf)]">
+                  {open ? "Tap to close" : "Tap for detail"}
+                </p>
+                <p className="mt-1 font-[family-name:var(--font-display)] text-xl text-[var(--garden-deep)]">
+                  {dish.name}
                 </p>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
@@ -685,20 +689,32 @@ export function CostTargetsPanel() {
                   </button>
                 </div>
 
-                <div className="space-y-1 rounded-xl bg-[var(--garden-fog)]/70 px-3 py-2.5 text-sm">
+                <div className="space-y-2 rounded-xl bg-[var(--garden-fog)]/70 px-3 py-3 text-sm">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--garden-leaf)]">
+                    True cost breakdown
+                  </p>
                   <CostRow
                     label="Ingredient cost"
                     value={formatNpr(dish.ingredientCost)}
                   />
                   <CostRow
                     label="Overhead share"
-                    value={formatNpr(dish.overheadShare)}
+                    value={`+ ${formatNpr(dish.overheadShare)}`}
                   />
-                  <CostRow
-                    label="True cost"
-                    value={formatNpr(dish.trueCost)}
-                    strong
-                  />
+                  <div className="border-t border-[var(--garden-leaf)]/15 pt-1">
+                    <CostRow
+                      label="True cost"
+                      value={formatNpr(dish.trueCost)}
+                      strong
+                    />
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-[var(--garden-ink)]/55">
+                    How calculated: ingredients from attached packs (pack NPR ÷
+                    servings × use/dish). Overhead share = monthly overhead (
+                    {formatNpr(oh.monthly)}) ÷ est.{" "}
+                    {oh.volume.toLocaleString("en-NP")} dishes/mo. True cost =
+                    ingredients + overhead share. Profit = sell − true cost.
+                  </p>
                   <CostRow
                     label="Profit / unit"
                     value={formatNpr(dish.profitPerUnit)}

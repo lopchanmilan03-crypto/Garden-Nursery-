@@ -37,10 +37,12 @@ import {
   type BillSplit,
   buildDayRecord,
   createCostingForNewDish,
+  estimateMonthlyDishVolume,
   freshDayClose,
   kathmanduDate,
   kathmanduHour,
   kathmanduTime,
+  overheadLineAmount,
   upsertDayHistory,
   type CostTargetsConfig,
   type DayRecord,
@@ -103,6 +105,7 @@ type OpsContextValue = {
     },
   ) => void;
   addIngredientPack: (pack: IngredientPack) => void;
+  removeIngredientPack: (id: string) => void;
   removeMenuItem: (id: string) => void;
   updateStock: (id: string, patch: Partial<StockItem>) => void;
   updateStaff: (id: string, patch: Partial<StaffMember>) => void;
@@ -150,7 +153,10 @@ type OpsContextValue = {
     topSellers: ReturnType<typeof topSellers>;
     expenseHotspots: ReturnType<typeof expenseHotspots>;
     profitByProduct: ReturnType<typeof profitByProduct>;
-    overhead: ReturnType<typeof overheadSummary>;
+    overhead: ReturnType<typeof overheadSummary> & {
+      volumeSource: string;
+      volumeRaw: number;
+    };
     dishCosts: ReturnType<typeof buildDishCostRows>;
     monthlyTarget: ReturnType<typeof monthlyTargetProgress>;
   };
@@ -538,6 +544,19 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       patch((s) => ({
         ...s,
         ingredientPacks: [...s.ingredientPacks, pack],
+      })),
+    [patch],
+  );
+
+  const removeIngredientPack = useCallback(
+    (id: string) =>
+      patch((s) => ({
+        ...s,
+        ingredientPacks: s.ingredientPacks.filter((p) => p.id !== id),
+        dishCostRecipes: s.dishCostRecipes.map((r) => ({
+          ...r,
+          ingredients: r.ingredients.filter((i) => i.packId !== id),
+        })),
       })),
     [patch],
   );
@@ -1123,10 +1142,23 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     const criticalStock = state.stock.filter(
       (s) => stockAlertLevel(s) === "critical",
     );
-    const overhead = overheadSummary(
-      state.monthlyOverheads,
-      state.costTargets.monthlyUnitVolume,
+    const monthlyOh = state.monthlyOverheads.reduce(
+      (s, o) => s + overheadLineAmount(o),
+      0,
     );
+    const volumeEst = estimateMonthlyDishVolume({
+      orders: state.orders,
+      dayHistory: state.dayHistory,
+      menu: state.menuItems,
+      mtdSalesSeed: state.costTargets.mtdSalesSeed,
+      todaySales: sale,
+      monthlyOverhead: monthlyOh,
+    });
+    const overhead = {
+      ...overheadSummary(state.monthlyOverheads, volumeEst.volume),
+      volumeSource: volumeEst.source,
+      volumeRaw: volumeEst.raw,
+    };
     const dishCosts = buildDishCostRows(
       state.menuItems,
       state.ingredientPacks,
@@ -1183,6 +1215,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     updateRecipe,
     addMenuItem,
     addIngredientPack,
+    removeIngredientPack,
     removeMenuItem,
     updateStock,
     updateStaff,
