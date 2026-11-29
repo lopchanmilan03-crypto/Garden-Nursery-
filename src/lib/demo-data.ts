@@ -686,22 +686,6 @@ export const seedExpenses: Expense[] = [
     paid: true,
   },
   {
-    id: "ex-6",
-    categoryId: "exp-rent",
-    label: "November shop rent · Kathmandu",
-    amount: 85000,
-    date: "2026-11-01",
-    paid: false,
-  },
-  {
-    id: "ex-7",
-    categoryId: "exp-salary",
-    label: "November salaries (partial)",
-    amount: 155000,
-    date: "2026-11-25",
-    paid: false,
-  },
-  {
     id: "ex-8",
     categoryId: "exp-vendor",
     label: "Kalimati weekly settlement",
@@ -1263,6 +1247,70 @@ export function overheadLineAmount(line: OverheadLine): number {
   return line.monthlyAmount;
 }
 
+const OVERHEAD_EXPENSE_META: Record<
+  OverheadLine["kind"],
+  { id: string; categoryId: string }
+> = {
+  rent: { id: "ex-oh-rent", categoryId: "exp-rent" },
+  salary: { id: "ex-oh-salary", categoryId: "exp-salary" },
+  gas: { id: "ex-oh-gas", categoryId: "exp-gas" },
+  electricity: { id: "ex-oh-elec", categoryId: "exp-misc" },
+  water: { id: "ex-oh-water", categoryId: "exp-misc" },
+  other: { id: "ex-oh-other", categoryId: "exp-misc" },
+};
+
+export function isOverheadExpenseId(id: string): boolean {
+  return id.startsWith("ex-oh-");
+}
+
+/** Daily share of monthly overhead for Dash “today expenses”. */
+export function dailyOverheadShare(overheads: OverheadLine[]): number {
+  const monthly = overheads.reduce((s, o) => s + overheadLineAmount(o), 0);
+  return +(monthly / 30).toFixed(2);
+}
+
+/**
+ * Mirror Cost-tab monthly overhead into expense rows so Dash payables /
+ * expense lists update as the Owner types (no separate save).
+ */
+export function syncOverheadExpenses(
+  expenses: Expense[],
+  overheads: OverheadLine[],
+  date: string,
+  shopName?: string,
+): Expense[] {
+  const ohIds = new Set(
+    overheads.map((o) => OVERHEAD_EXPENSE_META[o.kind].id),
+  );
+  // Drop legacy seed rent/salary duplicates and stale oh rows
+  const kept = expenses.filter(
+    (e) =>
+      !isOverheadExpenseId(e.id) &&
+      e.id !== "ex-6" &&
+      e.id !== "ex-7",
+  );
+  const synced: Expense[] = overheads.map((o) => {
+    const meta = OVERHEAD_EXPENSE_META[o.kind];
+    const amount = overheadLineAmount(o);
+    const label =
+      o.kind === "rent" && shopName
+        ? `Shop rent · ${shopName}`
+        : o.kind === "salary"
+          ? `Salaries · ${o.staffCount ?? 0} staff`
+          : o.label;
+    return {
+      id: meta.id,
+      categoryId: meta.categoryId,
+      label,
+      amount,
+      date,
+      paid: false,
+    };
+  });
+  void ohIds;
+  return [...synced, ...kept];
+}
+
 /** Default pack + recipe when Owner adds a food item. */
 export function createCostingForNewDish(item: MenuItem): {
   pack: IngredientPack;
@@ -1297,7 +1345,12 @@ export function createSeedState(): OpsState {
     kitchenTickets: structuredClone(seedKitchenTickets),
     stock: structuredClone(seedStock),
     expenseCategories: structuredClone(seedExpenseCategories),
-    expenses: structuredClone(seedExpenses),
+    expenses: syncOverheadExpenses(
+      structuredClone(seedExpenses),
+      seedMonthlyOverheads,
+      OPS_TODAY,
+      seedCostTargets.shopName,
+    ),
     vendors: structuredClone(seedVendors),
     staff: structuredClone(seedStaff),
     attendance: structuredClone(seedAttendance),

@@ -37,12 +37,15 @@ import {
   type BillSplit,
   buildDayRecord,
   createCostingForNewDish,
+  dailyOverheadShare,
   estimateMonthlyDishVolume,
   freshDayClose,
+  isOverheadExpenseId,
   kathmanduDate,
   kathmanduHour,
   kathmanduTime,
   overheadLineAmount,
+  syncOverheadExpenses,
   upsertDayHistory,
   type CostTargetsConfig,
   type DayRecord,
@@ -65,7 +68,7 @@ import {
   type Vendor,
 } from "@/lib/demo-data";
 
-const STORAGE_KEY = "garden-restaurant-ops-v8";
+const STORAGE_KEY = "garden-restaurant-ops-v9";
 
 type PlaceOrderInput = {
   table: string | null;
@@ -214,6 +217,14 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
     dayHistory: parsed.dayHistory?.length
       ? parsed.dayHistory
       : seed.dayHistory,
+    expenses: syncOverheadExpenses(
+      parsed.expenses?.length ? parsed.expenses : seed.expenses,
+      parsed.monthlyOverheads?.length
+        ? parsed.monthlyOverheads
+        : seed.monthlyOverheads,
+      parsed.dayClose?.date ?? seed.dayClose.date,
+      (parsed.costTargets ?? seed.costTargets).shopName,
+    ),
     settings: {
       ...seed.settings,
       ...(parsed.settings ?? {}),
@@ -417,18 +428,26 @@ export function OpsProvider({ children }: { children: ReactNode }) {
 
   const updateCostTargets = useCallback(
     (targetsPatch: Partial<CostTargetsConfig>) =>
-      patch((s) => ({
-        ...s,
-        costTargets: { ...s.costTargets, ...targetsPatch },
-      })),
+      patch((s) => {
+        const costTargets = { ...s.costTargets, ...targetsPatch };
+        return {
+          ...s,
+          costTargets,
+          expenses: syncOverheadExpenses(
+            s.expenses,
+            s.monthlyOverheads,
+            s.dayClose.date,
+            costTargets.shopName,
+          ),
+        };
+      }),
     [patch],
   );
 
   const updateMonthlyOverhead = useCallback(
     (id: string, ohPatch: Partial<OverheadLine>) =>
-      patch((s) => ({
-        ...s,
-        monthlyOverheads: s.monthlyOverheads.map((o) => {
+      patch((s) => {
+        const monthlyOverheads = s.monthlyOverheads.map((o) => {
           if (o.id !== id) return o;
           const next = { ...o, ...ohPatch };
           if (
@@ -440,8 +459,18 @@ export function OpsProvider({ children }: { children: ReactNode }) {
             next.monthlyAmount = count * pay;
           }
           return next;
-        }),
-      })),
+        });
+        return {
+          ...s,
+          monthlyOverheads,
+          expenses: syncOverheadExpenses(
+            s.expenses,
+            monthlyOverheads,
+            s.dayClose.date,
+            s.costTargets.shopName,
+          ),
+        };
+      }),
     [patch],
   );
 
@@ -1148,7 +1177,12 @@ export function OpsProvider({ children }: { children: ReactNode }) {
 
   const metrics = useMemo(() => {
     const sale = todaySale(state.orders, state.menuItems, state.settings);
-    const kharcha = todayKharcha(state.expenses, state.dayClose.date);
+    const opsKharcha = todayKharcha(
+      state.expenses.filter((e) => !isOverheadExpenseId(e.id)),
+      state.dayClose.date,
+    );
+    const dailyOh = dailyOverheadShare(state.monthlyOverheads);
+    const kharcha = +(opsKharcha + dailyOh).toFixed(2);
     const lowStock = state.stock.filter((s) => stockAlertLevel(s) !== "ok");
     const criticalStock = state.stock.filter(
       (s) => stockAlertLevel(s) === "critical",

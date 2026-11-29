@@ -262,8 +262,9 @@ export function CostTargetsPanel() {
           Monthly overhead
         </p>
         <p className="mt-1 text-xs text-[var(--garden-ink)]/50">
+          Edits apply live to Dash (today expenses, profit, payables) ·{" "}
           {formatNpr(oh.monthly)} / mo · ~{formatNpr(oh.daily)} / day · ~
-          {formatNpr(oh.perUnit)} overhead / dish
+          {formatNpr(oh.perUnit)} / dish
         </p>
         <p className="mt-2 rounded-xl bg-[var(--garden-fog)]/80 px-3 py-2 text-xs text-[var(--garden-ink)]/60">
           Est.{" "}
