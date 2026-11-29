@@ -6,6 +6,7 @@ import {
   CostTargetsDashCard,
   CostTargetsPanel,
 } from "@/components/cost-targets-panel";
+import { FoodMenuPanel } from "@/components/food-menu-panel";
 import { PhoneNav, PhoneShell, type NavTab } from "@/components/phone-nav";
 import { SoftNumberInput } from "@/components/soft-number-input";
 import {
@@ -22,6 +23,7 @@ import { cn, formatNpr } from "@/lib/utils";
 const tabs = [
   { id: "dash", label: "Dash" },
   { id: "cost", label: "Cost" },
+  { id: "food", label: "Food" },
   { id: "bills", label: "Bills" },
   { id: "pay", label: "Payables" },
   { id: "exp", label: "Expenses" },
@@ -102,9 +104,16 @@ function AdminInner() {
     },
     {
       label: "More",
-      active: ["bills", "pay", "exp", "cost", "staff", "reports", "more"].includes(
-        tab,
-      ),
+      active: [
+        "bills",
+        "pay",
+        "exp",
+        "cost",
+        "food",
+        "staff",
+        "reports",
+        "more",
+      ].includes(tab),
       onClick: () => setTab("more"),
     },
     { label: "Out", logout: true },
@@ -497,6 +506,8 @@ function AdminInner() {
         )}
 
         {tab === "cost" && <CostTargetsPanel />}
+
+        {tab === "food" && <FoodMenuPanel />}
 
         {tab === "bills" && (
           <>
@@ -970,6 +981,7 @@ function AdminInner() {
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
+                  ["food", "Food menu"],
                   ["cost", "Cost / Targets"],
                   ["pay", "Payables"],
                   ["exp", "Expenses"],
