@@ -1,10 +1,7 @@
 "use client";
 
-import {
-  useEffect,
-  useState,
-  type InputHTMLAttributes,
-} from "react";
+import { useState } from "react";
+import { SoftNumberInput } from "@/components/soft-number-input";
 import type { MenuCategory } from "@/lib/demo-data";
 import { useOps } from "@/lib/ops-store";
 import { cn, formatNpr } from "@/lib/utils";
@@ -13,65 +10,6 @@ const SCENARIO_QTY = [10, 50, 100] as const;
 
 const fieldClass =
   "h-10 w-full rounded-xl border border-[var(--garden-leaf)]/15 bg-white px-2 text-sm font-semibold text-[var(--garden-deep)]";
-
-/**
- * Number field that allows empty while typing; empty → 0 on blur.
- * Fixes NPR inputs stuck at 0 when backspacing.
- */
-function SoftNumberInput({
-  value,
-  onCommit,
-  className,
-  ...rest
-}: {
-  value: number;
-  onCommit: (n: number) => void;
-  className?: string;
-} & Omit<
-  InputHTMLAttributes<HTMLInputElement>,
-  "value" | "onChange" | "type" | "onCommit"
->) {
-  const [focused, setFocused] = useState(false);
-  const [text, setText] = useState(String(value));
-
-  useEffect(() => {
-    if (!focused) setText(String(value));
-  }, [value, focused]);
-
-  return (
-    <input
-      {...rest}
-      inputMode="decimal"
-      className={className}
-      value={focused ? text : String(value)}
-      onFocus={(e) => {
-        setFocused(true);
-        setText(String(value));
-        rest.onFocus?.(e);
-      }}
-      onChange={(e) => {
-        const v = e.target.value;
-        if (v === "" || v === "-" || /^-?\d*\.?\d*$/.test(v)) {
-          setText(v);
-          if (v !== "" && v !== "-" && v !== "." && v !== "-.") {
-            onCommit(Number(v));
-          }
-        }
-      }}
-      onBlur={(e) => {
-        setFocused(false);
-        if (text === "" || text === "-" || text === "." || text === "-.") {
-          onCommit(0);
-          setText("0");
-        } else {
-          const n = Number(text);
-          onCommit(Number.isFinite(n) ? n : 0);
-        }
-        rest.onBlur?.(e);
-      }}
-    />
-  );
-}
 
 function servingsLabel(yieldLabel: string): string {
   const unit = yieldLabel.trim() || "serving";
@@ -96,9 +34,6 @@ export function CostTargetsPanel() {
     removeMenuItem,
   } = useOps();
   const [openId, setOpenId] = useState<string | null>("chiya");
-  const [targetDraft, setTargetDraft] = useState(
-    String(state.costTargets.monthlySalesTarget),
-  );
   const [newDish, setNewDish] = useState({ name: "", price: "" });
   const [newPack, setNewPack] = useState({
     name: "",
@@ -113,12 +48,6 @@ export function CostTargetsPanel() {
   const oh = metrics.overhead;
   const shopName =
     state.costTargets.shopName || "Garden Restaurant · Kathmandu";
-
-  function saveTarget() {
-    const n = Number(targetDraft.replace(/,/g, ""));
-    if (!Number.isFinite(n) || n < 0) return;
-    updateCostTargets({ monthlySalesTarget: n });
-  }
 
   function addFoodItem() {
     const name = newDish.name.trim();
@@ -239,21 +168,18 @@ export function CostTargetsPanel() {
             </p>
           </div>
         </div>
-        <div className="mt-3 flex gap-2">
-          <input
-            inputMode="numeric"
-            className="min-h-11 flex-1 rounded-xl border-0 bg-white/10 px-3 text-sm text-white placeholder:text-white/40"
-            value={targetDraft}
-            onChange={(e) => setTargetDraft(e.target.value)}
+        <div className="mt-3">
+          <SoftNumberInput
+            className="min-h-11 w-full rounded-xl border-0 bg-white/10 px-3 text-sm text-white placeholder:text-white/40"
+            value={state.costTargets.monthlySalesTarget}
+            onCommit={(n) =>
+              updateCostTargets({ monthlySalesTarget: Math.max(0, n) })
+            }
             aria-label="Monthly sales target NPR"
           />
-          <button
-            type="button"
-            onClick={saveTarget}
-            className="min-h-11 rounded-xl bg-[var(--garden-gold)] px-4 text-sm font-semibold text-[var(--garden-deep)]"
-          >
-            Set
-          </button>
+          <p className="mt-1.5 text-[11px] text-white/50">
+            Edits apply live · Dash target % updates as you type
+          </p>
         </div>
       </section>
 

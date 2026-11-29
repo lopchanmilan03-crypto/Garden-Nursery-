@@ -7,6 +7,7 @@ import {
   CostTargetsPanel,
 } from "@/components/cost-targets-panel";
 import { PhoneNav, PhoneShell, type NavTab } from "@/components/phone-nav";
+import { SoftNumberInput } from "@/components/soft-number-input";
 import {
   OPS_TODAY,
   attendanceLabel,
@@ -178,6 +179,18 @@ function AdminInner() {
             </button>
           ))}
         </div>
+        <div className="mt-3 grid grid-cols-4 gap-1.5">
+          <LiveChip label="Sales" value={formatNpr(metrics.sale)} />
+          <LiveChip label="Expenses" value={formatNpr(metrics.kharcha)} />
+          <LiveChip label="Profit" value={formatNpr(metrics.profit)} />
+          <LiveChip
+            label="Payables"
+            value={formatNpr(metrics.payablesTotal)}
+          />
+        </div>
+        <p className="mt-1.5 text-center text-[10px] text-[var(--garden-ink)]/45">
+          Live · updates as you edit Cost / Expenses / Stock
+        </p>
       </header>
 
       <div className="space-y-3 px-4 pb-24 pt-4">
@@ -741,15 +754,15 @@ function AdminInner() {
                           {cat?.name} · {e.date} · {e.paid ? "Paid" : "Due"}
                         </p>
                       </div>
-                      <input
-                        type="number"
+                      <SoftNumberInput
                         className="h-10 w-24 rounded-xl border border-[var(--garden-leaf)]/15 px-2 text-right text-sm font-semibold"
                         value={e.amount}
-                        onChange={(ev) =>
+                        onCommit={(n) =>
                           updateExpense(e.id, {
-                            amount: Number(ev.target.value) || 0,
+                            amount: Math.max(0, n),
                           })
                         }
+                        aria-label={`${e.label} amount`}
                       />
                     </div>
                   </div>
@@ -792,16 +805,16 @@ function AdminInner() {
                       {level !== "ok" ? ` · ${level}` : ""}
                     </p>
                   </div>
-                  <input
-                    type="number"
+                  <SoftNumberInput
                     step="0.1"
                     className="h-12 w-20 rounded-xl border border-[var(--garden-leaf)]/15 px-2 text-center text-sm font-semibold"
                     value={row.qty}
-                    onChange={(e) =>
+                    onCommit={(n) =>
                       updateStock(row.id, {
-                        qty: Number(e.target.value) || 0,
+                        qty: Math.max(0, n),
                       })
                     }
+                    aria-label={`${row.name} quantity`}
                   />
                 </div>
               );
@@ -1309,5 +1322,18 @@ function ExpenseBreakdownChart({
         ))}
       </ul>
     </section>
+  );
+}
+
+function LiveChip({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg bg-[var(--garden-fog)]/90 px-1.5 py-1.5 text-center">
+      <p className="text-[9px] uppercase tracking-wide text-[var(--garden-ink)]/45">
+        {label}
+      </p>
+      <p className="truncate text-[11px] font-semibold tabular-nums text-[var(--garden-deep)]">
+        {value}
+      </p>
+    </div>
   );
 }
