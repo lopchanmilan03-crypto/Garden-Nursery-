@@ -117,6 +117,8 @@ type OpsContextValue = {
   removeIngredientPack: (id: string) => void;
   removeMenuItem: (id: string) => void;
   updateStock: (id: string, patch: Partial<StockItem>) => void;
+  addStockItem: (item: StockItem) => void;
+  removeStockItem: (id: string) => void;
   updateStaff: (id: string, patch: Partial<StaffMember>) => void;
   addStaff: (member: StaffMember) => void;
   updateExpenseCategory: (id: string, patch: Partial<ExpenseCategory>) => void;
@@ -647,6 +649,34 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         stock: s.stock.map((row) =>
           row.id === id ? { ...row, ...stockPatch } : row,
         ),
+      })),
+    [patch],
+  );
+
+  const addStockItem = useCallback(
+    (item: StockItem) =>
+      patch((s) => ({
+        ...s,
+        stock: [...s.stock, item],
+      })),
+    [patch],
+  );
+
+  const removeStockItem = useCallback(
+    (id: string) =>
+      patch((s) => ({
+        ...s,
+        stock: s.stock.filter((row) => row.id !== id),
+        menuItems: s.menuItems.map((m) => {
+          const nextRecipe = (m.recipe ?? []).filter((r) => r.skuId !== id);
+          const clearedSku =
+            m.stockSkuId === id ? { stockSkuId: undefined } : {};
+          return {
+            ...m,
+            ...clearedSku,
+            recipe: nextRecipe,
+          };
+        }),
       })),
     [patch],
   );
@@ -1280,6 +1310,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     removeIngredientPack,
     removeMenuItem,
     updateStock,
+    addStockItem,
+    removeStockItem,
     updateStaff,
     addStaff,
     updateExpenseCategory,

@@ -9,6 +9,7 @@ import {
 import { FoodMenuPanel } from "@/components/food-menu-panel";
 import { PhoneNav, PhoneShell, type NavTab } from "@/components/phone-nav";
 import { SoftNumberInput } from "@/components/soft-number-input";
+import { StockItemsPanel } from "@/components/stock-items-panel";
 import {
   OPS_TODAY,
   attendanceLabel,
@@ -47,7 +48,6 @@ function AdminInner() {
   const {
     state,
     metrics,
-    updateStock,
     updateSettings,
     addExpense,
     updateExpense,
@@ -793,56 +793,7 @@ function AdminInner() {
           </>
         )}
 
-        {tab === "stock" && (
-          <>
-            <h2 className="font-[family-name:var(--font-display)] text-2xl text-[var(--garden-deep)]">
-              Live stock
-            </h2>
-            {metrics.criticalStock.length > 0 && (
-              <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-900">
-                Finishing soon:{" "}
-                {metrics.criticalStock.map((s) => s.name).join(", ")}
-              </p>
-            )}
-            {state.stock.map((row) => {
-              const level = stockAlertLevel(row);
-              return (
-                <div
-                  key={row.id}
-                  className={cn(
-                    "flex items-center gap-3 rounded-2xl bg-white p-4 ring-1",
-                    level === "critical"
-                      ? "ring-red-300 bg-red-50/50"
-                      : level === "low"
-                        ? "ring-amber-300 bg-amber-50/40"
-                        : "ring-[var(--garden-leaf)]/10",
-                  )}
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium text-[var(--garden-deep)]">
-                      {row.name}
-                    </p>
-                    <p className="text-xs text-[var(--garden-ink)]/50">
-                      Low at {row.lowAt} {row.unit}
-                      {level !== "ok" ? ` · ${level}` : ""}
-                    </p>
-                  </div>
-                  <SoftNumberInput
-                    step="0.1"
-                    className="h-12 w-20 rounded-xl border border-[var(--garden-leaf)]/15 px-2 text-center text-sm font-semibold"
-                    value={row.qty}
-                    onCommit={(n) =>
-                      updateStock(row.id, {
-                        qty: Math.max(0, n),
-                      })
-                    }
-                    aria-label={`${row.name} quantity`}
-                  />
-                </div>
-              );
-            })}
-          </>
-        )}
+        {tab === "stock" && <StockItemsPanel />}
 
         {tab === "staff" && (
           <>
