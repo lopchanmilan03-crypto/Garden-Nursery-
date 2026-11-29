@@ -2,10 +2,10 @@
 
 import {
   useEffect,
-  useEffectEvent,
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
 } from "react";
 import type { MenuCategory, MenuItem } from "@/lib/demo-data";
 import { useOps } from "@/lib/ops-store";
@@ -31,6 +31,10 @@ function matchesQuery(name: string, q: string) {
   return name.toLowerCase().includes(q);
 }
 
+function categoryLabel(id: MenuCategory) {
+  return CATEGORIES.find((c) => c.id === id)?.label ?? id;
+}
+
 /** Owner Food tab — add/delete dishes on the shared menu (staff / cashier / cost). */
 export function FoodMenuPanel() {
   const { state, addMenuItem, removeMenuItem, updateMenuItem } = useOps();
@@ -40,13 +44,25 @@ export function FoodMenuPanel() {
   const [filter, setFilter] = useState<MenuCategory | "all">("all");
   const [query, setQuery] = useState("");
   const [suggestOpen, setSuggestOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [pendingFocusId, setPendingFocusId] = useState<string | null>(null);
 
   const itemRefs = useRef(new Map<string, HTMLLIElement>());
   const searchWrapRef = useRef<HTMLDivElement>(null);
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clearMatchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const exactMatchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAutoFocused = useRef<string | null>(null);
+  const menuItemsRef = useRef(state.menuItems);
+  const suggestOpenRef = useRef(suggestOpen);
+
+  useEffect(() => {
+    menuItemsRef.current = state.menuItems;
+  }, [state.menuItems]);
+
+  useEffect(() => {
+    suggestOpenRef.current = suggestOpen;
+  }, [suggestOpen]);
 
   const items = state.menuItems.filter(
     (m) => filter === "all" || m.category === filter,
@@ -61,75 +77,82 @@ export function FoodMenuPanel() {
       .slice(0, SUGGESTION_LIMIT);
   }, [trimmedQuery, state.menuItems]);
 
-  const scrollToItem = useEffectEvent((id: string) => {
-    const el = itemRefs.current.get(id);
-    if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-  });
+  const listOpen = suggestOpen && trimmedQuery.length > 0;
 
-  const flashHighlight = useEffectEvent((id: string) => {
+  function flashHighlight(id: string) {
     if (highlightTimer.current) clearTimeout(highlightTimer.current);
     setHighlightId(id);
     highlightTimer.current = setTimeout(() => {
       setHighlightId(null);
       highlightTimer.current = null;
     }, 1600);
-  });
+  }
 
-  const focusMenuItem = useEffectEvent((item: MenuItem, fillQuery: boolean) => {
-    if (filter !== "all" && filter !== item.category) {
-      setFilter(item.category);
-    }
+  function focusMenuItem(item: MenuItem, fillQuery: boolean) {
+    setFilter((current) =>
+      current !== "all" && current !== item.category ? item.category : current,
+    );
     if (fillQuery) setQuery(item.name);
     setSuggestOpen(false);
-    setPendingFocusId(item.id);
+    setActiveIndex(0);
+    lastAutoFocused.current = item.id;
     flashHighlight(item.id);
-  });
+    setPendingFocusId(item.id);
+  }
 
-  // After category switch (or same filter), scroll once the row is mounted.
+  // Scroll to pending item after list/filter paints (DOM sync only).
   useEffect(() => {
     if (!pendingFocusId) return;
-    const visible =
-      filter === "all" ||
-      state.menuItems.find((m) => m.id === pendingFocusId)?.category === filter;
+    const target = state.menuItems.find((m) => m.id === pendingFocusId);
+    if (!target) return;
+    const visible = filter === "all" || target.category === filter;
     if (!visible) return;
+
     const id = pendingFocusId;
-    const frame = requestAnimationFrame(() => {
-      scrollToItem(id);
-      setPendingFocusId(null);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [pendingFocusId, filter, state.menuItems, scrollToItem]);
+    let cancelled = false;
+    let attempts = 0;
+    const run = () => {
+      if (cancelled) return;
+      const el = itemRefs.current.get(id);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        setPendingFocusId(null);
+        return;
+      }
+      attempts += 1;
+      if (attempts > 12) {
+        setPendingFocusId(null);
+        return;
+      }
+      requestAnimationFrame(run);
+    };
+    const frame = requestAnimationFrame(() => requestAnimationFrame(run));
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+    };
+  }, [pendingFocusId, filter, state.menuItems]);
 
-  // Clear match while typing: unique remaining hit (or exact name).
+  // Exact name match while typing → jump once.
   useEffect(() => {
-    if (clearMatchTimer.current) clearTimeout(clearMatchTimer.current);
+    if (exactMatchTimer.current) clearTimeout(exactMatchTimer.current);
     const q = trimmedQuery.toLowerCase();
-    if (q.length < 2 || !suggestOpen) return;
+    if (q.length < 2) return;
 
-    const exact = state.menuItems.find((m) => m.name.toLowerCase() === q);
-    const clearHit =
-      exact ??
-      (suggestions.length === 1 && matchesQuery(suggestions[0].name, q)
-        ? suggestions[0]
-        : null);
-
-    if (!clearHit) return;
-
-    clearMatchTimer.current = setTimeout(() => {
-      focusMenuItem(clearHit, false);
-    }, 320);
+    exactMatchTimer.current = setTimeout(() => {
+      if (!suggestOpenRef.current) return;
+      const exact = menuItemsRef.current.find(
+        (m) => m.name.toLowerCase() === q,
+      );
+      if (!exact || lastAutoFocused.current === exact.id) return;
+      focusMenuItem(exact, false);
+    }, 280);
 
     return () => {
-      if (clearMatchTimer.current) clearTimeout(clearMatchTimer.current);
+      if (exactMatchTimer.current) clearTimeout(exactMatchTimer.current);
     };
-  }, [
-    trimmedQuery,
-    suggestions,
-    suggestOpen,
-    state.menuItems,
-    focusMenuItem,
-  ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- jump on exact query only
+  }, [trimmedQuery]);
 
   useEffect(() => {
     function onPointerDown(e: PointerEvent) {
@@ -144,7 +167,7 @@ export function FoodMenuPanel() {
   useEffect(() => {
     return () => {
       if (highlightTimer.current) clearTimeout(highlightTimer.current);
-      if (clearMatchTimer.current) clearTimeout(clearMatchTimer.current);
+      if (exactMatchTimer.current) clearTimeout(exactMatchTimer.current);
     };
   }, []);
 
@@ -166,13 +189,56 @@ export function FoodMenuPanel() {
   }
 
   function onSearchChange(value: string) {
+    lastAutoFocused.current = null;
     setQuery(value);
+    setActiveIndex(0);
     setSuggestOpen(value.trim().length > 0);
   }
 
   function pickSuggestion(item: MenuItem) {
     focusMenuItem(item, true);
   }
+
+  function onSearchKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (!listOpen) {
+      if (e.key === "Escape" && query) {
+        e.preventDefault();
+        setQuery("");
+        setSuggestOpen(false);
+      }
+      return;
+    }
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (suggestions.length === 0) return;
+      setActiveIndex((i) => (i + 1) % suggestions.length);
+      return;
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (suggestions.length === 0) return;
+      setActiveIndex((i) => (i - 1 + suggestions.length) % suggestions.length);
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const hit =
+        suggestions[activeIndex] ??
+        (suggestions.length === 1 ? suggestions[0] : null);
+      if (hit) pickSuggestion(hit);
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setSuggestOpen(false);
+    }
+  }
+
+  const activeOptionId =
+    listOpen && suggestions[activeIndex]
+      ? `food-suggest-${suggestions[activeIndex].id}`
+      : undefined;
 
   return (
     <div className="space-y-3">
@@ -239,7 +305,8 @@ export function FoodMenuPanel() {
               fieldClass,
               "h-12 border-[var(--garden-leaf)]/20 bg-[var(--garden-fog)]/40 pr-10",
             )}
-            type="search"
+            type="text"
+            inputMode="search"
             enterKeyHint="search"
             autoComplete="off"
             autoCorrect="off"
@@ -250,18 +317,23 @@ export function FoodMenuPanel() {
             onFocus={() => {
               if (trimmedQuery.length > 0) setSuggestOpen(true);
             }}
+            onKeyDown={onSearchKeyDown}
             aria-label="Search menu items"
-            aria-expanded={suggestOpen && suggestions.length > 0}
+            aria-expanded={listOpen}
             aria-controls="food-menu-suggestions"
-            role="combobox"
+            aria-haspopup="listbox"
             aria-autocomplete="list"
+            aria-activedescendant={activeOptionId}
+            role="combobox"
           />
         </label>
         {query.length > 0 && (
           <button
             type="button"
             onClick={() => {
+              lastAutoFocused.current = null;
               setQuery("");
+              setActiveIndex(0);
               setSuggestOpen(false);
             }}
             className="absolute right-2 top-1.5 flex h-9 w-9 items-center justify-center rounded-lg text-lg text-[var(--garden-ink)]/45"
@@ -270,7 +342,7 @@ export function FoodMenuPanel() {
             ×
           </button>
         )}
-        {suggestOpen && trimmedQuery.length > 0 && (
+        {listOpen && (
           <ul
             id="food-menu-suggestions"
             role="listbox"
@@ -281,19 +353,27 @@ export function FoodMenuPanel() {
                 No match for “{trimmedQuery}”
               </li>
             ) : (
-              suggestions.map((item) => (
-                <li key={item.id} role="option" aria-selected={false}>
+              suggestions.map((item, index) => (
+                <li
+                  key={item.id}
+                  id={`food-suggest-${item.id}`}
+                  role="option"
+                  aria-selected={index === activeIndex}
+                >
                   <button
                     type="button"
                     onClick={() => pickSuggestion(item)}
-                    className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm"
+                    onMouseEnter={() => setActiveIndex(index)}
+                    className={cn(
+                      "flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm",
+                      index === activeIndex && "bg-[var(--garden-fog)]",
+                    )}
                   >
                     <span className="min-w-0 truncate font-semibold text-[var(--garden-deep)]">
                       {item.name}
                     </span>
                     <span className="shrink-0 text-[11px] uppercase tracking-wide text-[var(--garden-ink)]/40">
-                      {CATEGORIES.find((c) => c.id === item.category)?.label ??
-                        item.category}
+                      {categoryLabel(item.category)}
                     </span>
                   </button>
                 </li>
