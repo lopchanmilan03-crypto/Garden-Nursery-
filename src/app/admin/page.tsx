@@ -1,15 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { memo, startTransition, useMemo, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
-import {
-  CostTargetsDashCard,
-  CostTargetsPanel,
-} from "@/components/cost-targets-panel";
-import { FoodMenuPanel } from "@/components/food-menu-panel";
+import { CostTargetsDashCard } from "@/components/cost-targets-dash-card";
 import { PhoneNav, PhoneShell, type NavTab } from "@/components/phone-nav";
 import { SoftNumberInput } from "@/components/soft-number-input";
-import { StockItemsPanel } from "@/components/stock-items-panel";
 import {
   OPS_TODAY,
   attendanceLabel,
@@ -20,6 +16,27 @@ import {
 } from "@/lib/demo-data";
 import { useOps } from "@/lib/ops-store";
 import { cn, formatNpr } from "@/lib/utils";
+
+const panelFallback = (
+  <p className="rounded-2xl bg-white px-4 py-8 text-center text-sm text-[var(--garden-ink)]/50 ring-1 ring-[var(--garden-leaf)]/10">
+    Loading…
+  </p>
+);
+
+const CostTargetsPanel = dynamic(
+  () =>
+    import("@/components/cost-targets-panel").then((m) => m.CostTargetsPanel),
+  { loading: () => panelFallback },
+);
+const FoodMenuPanel = dynamic(
+  () => import("@/components/food-menu-panel").then((m) => m.FoodMenuPanel),
+  { loading: () => panelFallback },
+);
+const StockItemsPanel = dynamic(
+  () =>
+    import("@/components/stock-items-panel").then((m) => m.StockItemsPanel),
+  { loading: () => panelFallback },
+);
 
 const tabs = [
   { id: "dash", label: "Dash" },
@@ -63,6 +80,9 @@ function AdminInner() {
     ready,
   } = useOps();
   const [tab, setTab] = useState<TabId>("dash");
+  function goTab(id: TabId) {
+    startTransition(() => setTab(id));
+  }
   const [payFor, setPayFor] = useState<string | null>(null);
   const [payMethod, setPayMethod] = useState<PayMethod>("cash");
   const [expForm, setExpForm] = useState({
@@ -86,11 +106,21 @@ function AdminInner() {
     [state.attendance],
   );
 
+  const weekChartPoints = useMemo(
+    () =>
+      seedWeekSeries.map((d, i) =>
+        i === seedWeekSeries.length - 1
+          ? { ...d, sales: metrics.sale, expenses: metrics.kharcha }
+          : d,
+      ),
+    [metrics.sale, metrics.kharcha],
+  );
+
   const navTabs: NavTab[] = [
     {
       label: "Dash",
       active: tab === "dash",
-      onClick: () => setTab("dash"),
+      onClick: () => goTab("dash"),
     },
     {
       label: "Cashier",
@@ -100,7 +130,7 @@ function AdminInner() {
     {
       label: "Stock",
       active: tab === "stock",
-      onClick: () => setTab("stock"),
+      onClick: () => goTab("stock"),
     },
     {
       label: "More",
@@ -114,7 +144,7 @@ function AdminInner() {
         "reports",
         "more",
       ].includes(tab),
-      onClick: () => setTab("more"),
+      onClick: () => goTab("more"),
     },
     { label: "Out", logout: true },
   ];
@@ -164,7 +194,7 @@ function AdminInner() {
           {metrics.lowStock.length > 0 && (
             <button
               type="button"
-              onClick={() => setTab("stock")}
+              onClick={() => goTab("stock")}
               className="rounded-full bg-amber-100 px-3 py-1 text-[11px] font-semibold text-amber-950"
             >
               {metrics.lowStock.length} low stock
@@ -176,7 +206,7 @@ function AdminInner() {
             <button
               key={t.id}
               type="button"
-              onClick={() => setTab(t.id)}
+              onClick={() => goTab(t.id)}
               className={cn(
                 "shrink-0 rounded-xl px-3 py-2 text-xs font-semibold",
                 tab === t.id
@@ -215,7 +245,7 @@ function AdminInner() {
             </div>
             <button
               type="button"
-              onClick={() => setTab("more")}
+              onClick={() => goTab("more")}
               className="w-full rounded-2xl bg-[var(--garden-fog)] px-4 py-3 text-left text-xs text-[var(--garden-ink)]/65"
             >
               Fresh start · open{" "}
@@ -228,7 +258,7 @@ function AdminInner() {
               <Quick
                 label="Payables"
                 value={formatNpr(metrics.payablesTotal)}
-                onClick={() => setTab("pay")}
+                onClick={() => goTab("pay")}
               />
               <Quick
                 label="Cashier"
@@ -240,16 +270,16 @@ function AdminInner() {
               <Quick
                 label="Cost / Targets"
                 value={`${metrics.monthlyTarget.pct}%`}
-                onClick={() => setTab("cost")}
+                onClick={() => goTab("cost")}
               />
               <Quick
                 label="Low stock"
                 value={String(metrics.lowStock.length)}
-                onClick={() => setTab("stock")}
+                onClick={() => goTab("stock")}
               />
             </div>
 
-            <CostTargetsDashCard onOpen={() => setTab("cost")} />
+            <CostTargetsDashCard onOpen={() => goTab("cost")} />
             {!state.dayClose.closed ? (
               <button
                 type="button"
@@ -336,7 +366,7 @@ function AdminInner() {
               {state.dayHistory.length > 5 ? (
                 <button
                   type="button"
-                  onClick={() => setTab("more")}
+                  onClick={() => goTab("more")}
                   className="mt-2 text-xs font-semibold text-[var(--garden-leaf)]"
                 >
                   All day history →
@@ -348,13 +378,7 @@ function AdminInner() {
               At a glance
             </p>
 
-            <SalesExpenseChart
-              points={seedWeekSeries.map((d, i) =>
-                i === seedWeekSeries.length - 1
-                  ? { ...d, sales: metrics.sale, expenses: metrics.kharcha }
-                  : d,
-              )}
-            />
+            <SalesExpenseChart points={weekChartPoints} />
 
             <ReportBlock title="Top sellers">
               {metrics.topSellers.slice(0, 4).map((row, i) => (
@@ -373,7 +397,7 @@ function AdminInner() {
               ))}
               <button
                 type="button"
-                onClick={() => setTab("reports")}
+                onClick={() => goTab("reports")}
                 className="w-full pt-1 text-left text-xs font-semibold text-[var(--garden-leaf)]"
               >
                 Full reports →
@@ -408,7 +432,7 @@ function AdminInner() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => setTab("stock")}
+                  onClick={() => goTab("stock")}
                   className="text-xs font-semibold text-[var(--garden-leaf)]"
                 >
                   Stock →
@@ -454,7 +478,7 @@ function AdminInner() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => setTab("pay")}
+                  onClick={() => goTab("pay")}
                   className="text-xs font-semibold text-[var(--garden-leaf)]"
                 >
                   Payables →
@@ -943,7 +967,7 @@ function AdminInner() {
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setTab(id)}
+                  onClick={() => goTab(id)}
                   className="flex min-h-14 items-center justify-center rounded-2xl bg-white text-sm font-semibold text-[var(--garden-deep)] ring-1 ring-[var(--garden-leaf)]/10"
                 >
                   {label}
@@ -1054,7 +1078,7 @@ function AdminInner() {
                     )
                   ) {
                     resetDemo();
-                    setTab("dash");
+                    goTab("dash");
                   }
                 }}
                 className="mt-3 flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-deep)] text-sm font-semibold text-white"
@@ -1191,7 +1215,7 @@ function RankRow({
       </div>
       <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--garden-fog)]">
         <div
-          className="h-full rounded-full bg-[var(--garden-leaf)] transition-all"
+          className="h-full rounded-full bg-[var(--garden-leaf)]"
           style={{ width: `${Math.min(100, Math.max(6, bar))}%` }}
         />
       </div>
@@ -1199,22 +1223,21 @@ function RankRow({
   );
 }
 
-function SalesExpenseChart({
+const SalesExpenseChart = memo(function SalesExpenseChart({
   points,
 }: {
   points: { label: string; sales: number; expenses: number }[];
 }) {
-  const max = Math.max(
-    ...points.flatMap((p) => [p.sales, p.expenses]),
-    1,
-  );
+  // Keep last 5 days — fewer DOM bars on the phone shell.
+  const shown = points.slice(-5);
+  const max = Math.max(...shown.flatMap((p) => [p.sales, p.expenses]), 1);
   return (
     <section className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
       <div className="flex items-center justify-between gap-2">
         <p className="font-semibold text-[var(--garden-deep)]">
           Sales vs expenses
         </p>
-        <p className="text-[11px] text-[var(--garden-ink)]/45">7 days</p>
+        <p className="text-[11px] text-[var(--garden-ink)]/45">5 days</p>
       </div>
       <div className="mt-2 flex items-center gap-3 text-[11px] font-medium">
         <span className="inline-flex items-center gap-1.5 text-[var(--garden-deep)]">
@@ -1226,22 +1249,22 @@ function SalesExpenseChart({
           Expenses
         </span>
       </div>
-      <div className="mt-4 flex h-36 items-end justify-between gap-1.5">
-        {points.map((p) => (
+      <div className="mt-3 flex h-24 items-end justify-between gap-2">
+        {shown.map((p) => (
           <div
             key={p.label}
             className="flex min-w-0 flex-1 flex-col items-center gap-1"
           >
-            <div className="flex h-28 w-full items-end justify-center gap-0.5">
+            <div className="flex h-20 w-full items-end justify-center gap-0.5">
               <div
-                className="w-[42%] rounded-t-md bg-[var(--garden-deep)] transition-all"
+                className="w-[42%] rounded-t-sm bg-[var(--garden-deep)]"
                 style={{
                   height: `${Math.max(4, (p.sales / max) * 100)}%`,
                 }}
                 title={`Sales ${formatNpr(p.sales)}`}
               />
               <div
-                className="w-[42%] rounded-t-md bg-[var(--garden-moss)]/80 transition-all"
+                className="w-[42%] rounded-t-sm bg-[var(--garden-moss)]/80"
                 style={{
                   height: `${Math.max(4, (p.expenses / max) * 100)}%`,
                 }}
@@ -1256,9 +1279,9 @@ function SalesExpenseChart({
       </div>
     </section>
   );
-}
+});
 
-function ExpenseBreakdownChart({
+const ExpenseBreakdownChart = memo(function ExpenseBreakdownChart({
   rows,
 }: {
   rows: { categoryId: string; name: string; amount: number }[];
@@ -1270,7 +1293,7 @@ function ExpenseBreakdownChart({
       <p className="font-semibold text-[var(--garden-deep)]">
         Expense breakdown
       </p>
-      <div className="mt-3 flex h-3 overflow-hidden rounded-full bg-[var(--garden-fog)]">
+      <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-[var(--garden-fog)]">
         {rows.map((row, i) => {
           const tones = [
             "bg-[var(--garden-deep)]",
@@ -1289,7 +1312,7 @@ function ExpenseBreakdownChart({
           );
         })}
       </div>
-      <ul className="mt-3 space-y-2.5">
+      <ul className="mt-3 space-y-2">
         {rows.map((row, i) => (
           <li key={row.categoryId}>
             <div className="flex items-center justify-between gap-2 text-sm">
@@ -1298,7 +1321,7 @@ function ExpenseBreakdownChart({
                 {formatNpr(row.amount)}
               </span>
             </div>
-            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--garden-fog)]">
+            <div className="mt-1 h-1 overflow-hidden rounded-full bg-[var(--garden-fog)]">
               <div
                 className={cn(
                   "h-full rounded-full",
@@ -1318,7 +1341,7 @@ function ExpenseBreakdownChart({
       </ul>
     </section>
   );
-}
+});
 
 function LiveChip({ label, value }: { label: string; value: string }) {
   return (

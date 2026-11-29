@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -289,6 +290,11 @@ function sanitizeSession(
 export function OpsProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<OpsState>(() => createSeedState());
   const [ready, setReady] = useState(false);
+  const stateRef = useRef(state);
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   useEffect(() => {
     // Hydrate once from localStorage (client-only; avoid SSR mismatch).
@@ -307,10 +313,40 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     setReady(true);
   }, []);
 
+  // Debounce persistence — SoftNumberInput / live Dash edits fire often.
   useEffect(() => {
     if (!ready) return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const id = window.setTimeout(() => {
+      try {
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify(stateRef.current),
+        );
+      } catch {
+        /* quota / private mode */
+      }
+    }, 350);
+    return () => window.clearTimeout(id);
   }, [state, ready]);
+
+  useEffect(() => {
+    function flush() {
+      try {
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify(stateRef.current),
+        );
+      } catch {
+        /* ignore */
+      }
+    }
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", flush);
+    };
+  }, []);
 
   useEffect(() => {
     function onStorage(e: StorageEvent) {
@@ -1296,7 +1332,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     [state.menuItems, state.settings],
   );
 
-  const metrics = useMemo(() => {
+  const liveMetrics = useMemo(() => {
     const sale = todaySale(state.orders, state.menuItems, state.settings);
     const opsKharcha = todayKharcha(
       state.expenses.filter((e) => !isOverheadExpenseId(e.id)),
@@ -1308,31 +1344,6 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     const criticalStock = state.stock.filter(
       (s) => stockAlertLevel(s) === "critical",
     );
-    const monthlyOh = state.monthlyOverheads.reduce(
-      (s, o) => s + overheadLineAmount(o),
-      0,
-    );
-    const volumeEst = estimateMonthlyDishVolume({
-      orders: state.orders,
-      dayHistory: state.dayHistory,
-      menu: state.menuItems,
-      mtdSalesSeed: state.costTargets.mtdSalesSeed,
-      todaySales: sale,
-      monthlyOverhead: monthlyOh,
-    });
-    const overhead = {
-      ...overheadSummary(state.monthlyOverheads, volumeEst.volume),
-      volumeSource: volumeEst.source,
-      volumeRaw: volumeEst.raw,
-    };
-    const dishCosts = buildDishCostRows(
-      state.menuItems,
-      state.ingredientPacks,
-      state.dishCostRecipes,
-      overhead.perUnit,
-      overhead.monthly,
-    );
-    const monthlyTarget = monthlyTargetProgress(state.costTargets, sale);
     return {
       sale,
       kharcha,
@@ -1353,66 +1364,184 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       takeawayOpen: state.kitchenTickets.filter(
         (t) => t.type === "takeaway" && t.status !== "bumped",
       ).length,
+      monthlyTarget: monthlyTargetProgress(state.costTargets, sale),
+    };
+  }, [
+    state.orders,
+    state.menuItems,
+    state.settings,
+    state.expenses,
+    state.dayClose.date,
+    state.monthlyOverheads,
+    state.stock,
+    state.vendors,
+    state.kitchenTickets,
+    state.costTargets,
+  ]);
+
+  const costMetrics = useMemo(() => {
+    const monthlyOh = state.monthlyOverheads.reduce(
+      (s, o) => s + overheadLineAmount(o),
+      0,
+    );
+    const volumeEst = estimateMonthlyDishVolume({
+      orders: state.orders,
+      dayHistory: state.dayHistory,
+      menu: state.menuItems,
+      mtdSalesSeed: state.costTargets.mtdSalesSeed,
+      todaySales: liveMetrics.sale,
+      monthlyOverhead: monthlyOh,
+    });
+    const overhead = {
+      ...overheadSummary(state.monthlyOverheads, volumeEst.volume),
+      volumeSource: volumeEst.source,
+      volumeRaw: volumeEst.raw,
+    };
+    return {
+      overhead,
+      dishCosts: buildDishCostRows(
+        state.menuItems,
+        state.ingredientPacks,
+        state.dishCostRecipes,
+        overhead.perUnit,
+        overhead.monthly,
+      ),
+    };
+  }, [
+    state.orders,
+    state.dayHistory,
+    state.menuItems,
+    state.costTargets.mtdSalesSeed,
+    state.monthlyOverheads,
+    state.ingredientPacks,
+    state.dishCostRecipes,
+    liveMetrics.sale,
+  ]);
+
+  const reportMetrics = useMemo(
+    () => ({
       topSellers: topSellers(state.orders, state.menuItems),
       expenseHotspots: expenseHotspots(
         state.expenses,
         state.expenseCategories,
       ),
       profitByProduct: profitByProduct(state.orders, state.menuItems),
-      overhead,
-      dishCosts,
-      monthlyTarget,
-    };
-  }, [state]);
+    }),
+    [
+      state.orders,
+      state.menuItems,
+      state.expenses,
+      state.expenseCategories,
+    ],
+  );
 
-  const value: OpsContextValue = {
-    state,
-    ready,
-    enterAs,
-    logout,
-    setRole,
-    setWaiterName,
-    updateSettings,
-    updateCostTargets,
-    updateMonthlyOverhead,
-    updateIngredientPack,
-    updateDishCostRecipe,
-    updateMenuItem,
-    updateRecipe,
-    addMenuItem,
-    addIngredientPack,
-    removeIngredientPack,
-    removeMenuItem,
-    updateStock,
-    addStockItem,
-    removeStockItem,
-    updateStaff,
-    addStaff,
-    updateExpenseCategory,
-    addExpenseCategory,
-    addExpense,
-    updateExpense,
-    markExpensePaid,
-    updateVendor,
-    addVendor,
-    payVendorDues,
-    placeWaiterOrder,
-    placeGuestOrder,
-    bumpKitchenTicket,
-    settleBill,
-    applyDiscount,
-    voidOrder,
-    voidLine,
-    splitBill,
-    paySplitPart,
-    clockIn,
-    clockOut,
-    closeDay,
-    reopenDay,
-    resetDemo,
-    payableTotal,
-    metrics,
-  };
+  const metrics = useMemo(
+    () => ({
+      ...liveMetrics,
+      ...costMetrics,
+      ...reportMetrics,
+    }),
+    [liveMetrics, costMetrics, reportMetrics],
+  );
+
+  const value = useMemo<OpsContextValue>(
+    () => ({
+      state,
+      ready,
+      enterAs,
+      logout,
+      setRole,
+      setWaiterName,
+      updateSettings,
+      updateCostTargets,
+      updateMonthlyOverhead,
+      updateIngredientPack,
+      updateDishCostRecipe,
+      updateMenuItem,
+      updateRecipe,
+      addMenuItem,
+      addIngredientPack,
+      removeIngredientPack,
+      removeMenuItem,
+      updateStock,
+      addStockItem,
+      removeStockItem,
+      updateStaff,
+      addStaff,
+      updateExpenseCategory,
+      addExpenseCategory,
+      addExpense,
+      updateExpense,
+      markExpensePaid,
+      updateVendor,
+      addVendor,
+      payVendorDues,
+      placeWaiterOrder,
+      placeGuestOrder,
+      bumpKitchenTicket,
+      settleBill,
+      applyDiscount,
+      voidOrder,
+      voidLine,
+      splitBill,
+      paySplitPart,
+      clockIn,
+      clockOut,
+      closeDay,
+      reopenDay,
+      resetDemo,
+      payableTotal,
+      metrics,
+    }),
+    [
+      state,
+      ready,
+      enterAs,
+      logout,
+      setRole,
+      setWaiterName,
+      updateSettings,
+      updateCostTargets,
+      updateMonthlyOverhead,
+      updateIngredientPack,
+      updateDishCostRecipe,
+      updateMenuItem,
+      updateRecipe,
+      addMenuItem,
+      addIngredientPack,
+      removeIngredientPack,
+      removeMenuItem,
+      updateStock,
+      addStockItem,
+      removeStockItem,
+      updateStaff,
+      addStaff,
+      updateExpenseCategory,
+      addExpenseCategory,
+      addExpense,
+      updateExpense,
+      markExpensePaid,
+      updateVendor,
+      addVendor,
+      payVendorDues,
+      placeWaiterOrder,
+      placeGuestOrder,
+      bumpKitchenTicket,
+      settleBill,
+      applyDiscount,
+      voidOrder,
+      voidLine,
+      splitBill,
+      paySplitPart,
+      clockIn,
+      clockOut,
+      closeDay,
+      reopenDay,
+      resetDemo,
+      payableTotal,
+      metrics,
+    ],
+  );
 
   return <OpsContext.Provider value={value}>{children}</OpsContext.Provider>;
 }

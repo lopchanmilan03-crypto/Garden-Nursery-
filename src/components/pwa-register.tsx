@@ -9,9 +9,15 @@ export function PwaRegister() {
       return;
     }
     const register = () => {
-      navigator.serviceWorker.register("/sw.js").catch(() => {
-        /* ignore — offline SW is best-effort */
-      });
+      navigator.serviceWorker
+        .register("/sw.js", { updateViaCache: "none" })
+        .then((reg) => {
+          // Pick up garden-ops-v3 shell cache without waiting for a revisit.
+          void reg.update();
+        })
+        .catch(() => {
+          /* ignore — offline SW is best-effort */
+        });
     };
     if (document.readyState === "complete") register();
     else window.addEventListener("load", register, { once: true });

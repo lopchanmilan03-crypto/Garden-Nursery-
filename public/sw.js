@@ -1,22 +1,51 @@
 /* Garden Restaurant Ops — installable PWA shell cache */
-const CACHE = "garden-ops-v2";
-const PRECACHE = ["/", "/icons/icon-192.png", "/icons/icon-512.png"];
+const CACHE = "garden-ops-v3";
+const PRECACHE = [
+  "/",
+  "/admin",
+  "/employee",
+  "/kitchen",
+  "/cashier",
+  "/manifest.webmanifest",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/apple-touch-icon.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => {
-      return self.skipWaiting();
-    }),
+    caches
+      .open(CACHE)
+      .then((cache) =>
+        Promise.all(
+          PRECACHE.map((url) =>
+            cache.add(url).catch(() => {
+              /* skip missing / auth-blocked routes */
+            }),
+          ),
+        ),
+      )
+      .then(() => self.skipWaiting()),
   );
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))),
-    ).then(() => self.clients.claim()),
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))),
+      )
+      .then(() => self.clients.claim()),
   );
 });
+
+function putCache(request, response) {
+  if (!response || !response.ok) return response;
+  const copy = response.clone();
+  caches.open(CACHE).then((cache) => cache.put(request, copy));
+  return response;
+}
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
@@ -25,34 +54,40 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  // Never cache the worker script or API / RSC flight traffic.
+  if (
+    url.pathname === "/sw.js" ||
+    url.pathname.startsWith("/api/") ||
+    (url.pathname.includes("/_next/") &&
+      !url.pathname.startsWith("/_next/static/"))
+  ) {
+    return;
+  }
+
   // App shell / navigations: network first, cache fallback
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put(request, copy));
-          return res;
-        })
-        .catch(() => caches.match(request).then((r) => r || caches.match("/"))),
+        .then((res) => putCache(request, res))
+        .catch(() =>
+          caches.match(request).then((r) => r || caches.match("/")),
+        ),
     );
     return;
   }
 
-  // Static assets: cache first
+  // Built static assets + icons + fonts: cache first
   if (
     url.pathname.startsWith("/_next/static/") ||
-    url.pathname.startsWith("/icons/")
+    url.pathname.startsWith("/icons/") ||
+    url.pathname.endsWith(".woff2") ||
+    url.pathname === "/manifest.webmanifest"
   ) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>
           cached ||
-          fetch(request).then((res) => {
-            const copy = res.clone();
-            caches.open(CACHE).then((cache) => cache.put(request, copy));
-            return res;
-          }),
+          fetch(request).then((res) => putCache(request, res)),
       ),
     );
   }

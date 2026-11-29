@@ -2,13 +2,16 @@
 
 import {
   useEffect,
+  useRef,
   useState,
   type InputHTMLAttributes,
 } from "react";
 
+const COMMIT_MS = 120;
+
 /**
  * Number field that allows empty while typing; empty → 0 on blur.
- * Commits on every valid keystroke so Dash metrics update live.
+ * Debounces commits while typing so Dash/metrics stay live without thrashing.
  */
 export function SoftNumberInput({
   value,
@@ -25,10 +28,46 @@ export function SoftNumberInput({
 >) {
   const [focused, setFocused] = useState(false);
   const [text, setText] = useState(String(value));
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef<number | null>(null);
+  const onCommitRef = useRef(onCommit);
+
+  useEffect(() => {
+    onCommitRef.current = onCommit;
+  }, [onCommit]);
 
   useEffect(() => {
     if (!focused) setText(String(value));
   }, [value, focused]);
+
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+      if (pending.current != null) {
+        onCommitRef.current(pending.current);
+        pending.current = null;
+      }
+    },
+    [],
+  );
+
+  function scheduleCommit(n: number) {
+    pending.current = n;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      const next = pending.current;
+      pending.current = null;
+      if (next != null) onCommitRef.current(next);
+    }, COMMIT_MS);
+  }
+
+  function flushCommit(n: number) {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    pending.current = null;
+    onCommitRef.current(n);
+  }
 
   return (
     <input
@@ -47,18 +86,18 @@ export function SoftNumberInput({
           setText(v);
           if (v !== "" && v !== "-" && v !== "." && v !== "-.") {
             const n = Number(v);
-            if (Number.isFinite(n)) onCommit(n);
+            if (Number.isFinite(n)) scheduleCommit(n);
           }
         }
       }}
       onBlur={(e) => {
         setFocused(false);
         if (text === "" || text === "-" || text === "." || text === "-.") {
-          onCommit(0);
+          flushCommit(0);
           setText("0");
         } else {
           const n = Number(text);
-          onCommit(Number.isFinite(n) ? n : 0);
+          flushCommit(Number.isFinite(n) ? n : 0);
         }
         rest.onBlur?.(e);
       }}

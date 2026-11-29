@@ -7,12 +7,18 @@ import "./globals.css";
 const display = Fraunces({
   variable: "--font-display",
   subsets: ["latin"],
-  axes: ["SOFT", "WONK", "opsz"],
+  display: "swap",
+  preload: true,
+  // Drop variable axes — smaller font payload on mobile PWA.
+  weight: ["500", "600", "700"],
 });
 
 const body = Outfit({
   variable: "--font-body",
   subsets: ["latin"],
+  display: "swap",
+  preload: true,
+  weight: ["400", "500", "600", "700"],
 });
 
 export const metadata: Metadata = {
