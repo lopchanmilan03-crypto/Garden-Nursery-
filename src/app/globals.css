@@ -29,6 +29,8 @@
 html,
 body {
   min-height: 100%;
+  /* iOS PWA: paint behind notch; headers pad with env(safe-area-inset-*) */
+  min-height: 100dvh;
 }
 
 body {

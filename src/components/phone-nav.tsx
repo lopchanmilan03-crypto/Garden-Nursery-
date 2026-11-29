@@ -214,7 +214,7 @@ export function PhoneShell({
   return (
     <div
       className={cn(
-        "mx-auto flex min-h-[100svh] w-full max-w-md flex-col bg-[var(--garden-sand)] shadow-[0_0_0_1px_rgba(15,46,31,0.06)]",
+        "mx-auto flex min-h-[100svh] w-full max-w-md flex-col bg-[var(--garden-sand)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] shadow-[0_0_0_1px_rgba(15,46,31,0.06)]",
         className,
       )}
     >

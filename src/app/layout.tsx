@@ -27,7 +27,8 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: "Garden Ops",
-    statusBarStyle: "black-translucent",
+    // default = opaque system bar; content still uses viewport-fit=cover + safe-area padding
+    statusBarStyle: "default",
   },
   icons: {
     icon: [
