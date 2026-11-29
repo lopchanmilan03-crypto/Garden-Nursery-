@@ -1244,8 +1244,8 @@ const SalesExpenseChart = memo(function SalesExpenseChart({
           <span className="h-2 w-2 rounded-full bg-[var(--garden-deep)]" />
           Sales
         </span>
-        <span className="inline-flex items-center gap-1.5 text-[var(--garden-moss)]">
-          <span className="h-2 w-2 rounded-full bg-[var(--garden-moss)]" />
+        <span className="inline-flex items-center gap-1.5 text-orange-800">
+          <span className="h-2 w-2 rounded-full bg-orange-500" />
           Expenses
         </span>
       </div>
@@ -1264,7 +1264,7 @@ const SalesExpenseChart = memo(function SalesExpenseChart({
                 title={`Sales ${formatNpr(p.sales)}`}
               />
               <div
-                className="w-[42%] rounded-t-sm bg-[var(--garden-moss)]/80"
+                className="w-[42%] rounded-t-sm bg-gradient-to-t from-red-600 to-orange-400"
                 style={{
                   height: `${Math.max(4, (p.expenses / max) * 100)}%`,
                 }}
@@ -1295,12 +1295,13 @@ const ExpenseBreakdownChart = memo(function ExpenseBreakdownChart({
       </p>
       <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-[var(--garden-fog)]">
         {rows.map((row, i) => {
+          // GR-28 — expense palette stays warm (orange → red).
           const tones = [
-            "bg-[var(--garden-deep)]",
-            "bg-[var(--garden-leaf)]",
-            "bg-[var(--garden-moss)]",
-            "bg-[var(--garden-gold)]",
-            "bg-[var(--garden-fog)]",
+            "bg-red-600",
+            "bg-orange-500",
+            "bg-orange-400",
+            "bg-amber-500",
+            "bg-red-400",
           ];
           return (
             <div
@@ -1326,10 +1327,10 @@ const ExpenseBreakdownChart = memo(function ExpenseBreakdownChart({
                 className={cn(
                   "h-full rounded-full",
                   i === 0
-                    ? "bg-[var(--garden-deep)]"
+                    ? "bg-red-600"
                     : i === 1
-                      ? "bg-[var(--garden-leaf)]"
-                      : "bg-[var(--garden-moss)]",
+                      ? "bg-orange-500"
+                      : "bg-orange-400",
                 )}
                 style={{
                   width: `${Math.min(100, Math.max(6, (row.amount / max) * 100))}%`,
