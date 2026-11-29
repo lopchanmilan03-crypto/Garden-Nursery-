@@ -1068,16 +1068,36 @@ export type OverheadLine = {
   payPerStaff?: number;
 };
 
+/** One calendar month of sales target + closed actual (Asia/Kathmandu). */
+export type SalesMonthRecord = {
+  /** YYYY-MM */
+  monthKey: string;
+  /** Display label, e.g. "Nov 2026" */
+  label: string;
+  /** Owner target for that month (NPR). */
+  target: number;
+  /**
+   * Accumulated closed-day sales for the month (NPR).
+   * Live open-day sales are added in the UI / monthlyTargetProgress.
+   */
+  actual: number;
+};
+
 /** Owner Cost / Targets — monthly goal + volume for overhead share. */
 export type CostTargetsConfig = {
   monthlySalesTarget: number;
   /** Assumed dishes/month to spread overhead into cost/unit. */
   monthlyUnitVolume: number;
   monthLabel: string;
-  /** MTD sales before today's live tickets (demo baseline). */
+  /** MTD sales before today's live tickets (closed days in current month). */
   mtdSalesSeed: number;
   /** Editable shop label (shown on rent / cost header). */
   shopName: string;
+  /**
+   * Durable 12-month (year) history of target + actual.
+   * Optional on older saved state — migrate via normalizeCostTargets.
+   */
+  salesMonthHistory?: SalesMonthRecord[];
 };
 
 export type OpsState = {
@@ -1782,6 +1802,7 @@ export const seedCostTargets: CostTargetsConfig = {
   monthLabel: "Nov 2026",
   mtdSalesSeed: 0,
   shopName: "Garden Restaurant · Kathmandu",
+  salesMonthHistory: [],
 };
 
 export function overheadLineAmount(line: OverheadLine): number {
@@ -1908,7 +1929,11 @@ export function createSeedState(): OpsState {
     ingredientPacks: structuredClone(seedIngredientPacks),
     dishCostRecipes: structuredClone(seedDishCostRecipes),
     monthlyOverheads: structuredClone(seedMonthlyOverheads),
-    costTargets: { ...seedCostTargets },
+    costTargets: normalizeCostTargets(
+      { ...seedCostTargets },
+      seedDayHistory,
+      OPS_TODAY,
+    ),
     role: "owner",
     waiterName: "Sita Gurung",
     settings: { ...defaultSettings },
@@ -2286,13 +2311,372 @@ export function breakEvenForOverhead(
 export function monthlyTargetProgress(
   config: CostTargetsConfig,
   todaySales: number,
+  opts?: { /** When the ops day is closed, seed already includes today. */ dayClosed?: boolean },
 ) {
-  const actual = +(config.mtdSalesSeed + todaySales).toFixed(2);
+  const actual = opts?.dayClosed
+    ? +config.mtdSalesSeed.toFixed(2)
+    : +(config.mtdSalesSeed + todaySales).toFixed(2);
   const target = config.monthlySalesTarget;
   const remaining = Math.max(0, +(target - actual).toFixed(2));
   const pct =
     target > 0 ? Math.min(100, +((actual / target) * 100).toFixed(1)) : 0;
   return { actual, target, remaining, pct, monthLabel: config.monthLabel };
+}
+
+/** Asia/Kathmandu calendar month key YYYY-MM from a YYYY-MM-DD date. */
+export function monthKeyFromDate(date: string): string {
+  return date.slice(0, 7);
+}
+
+/** Display label for YYYY-MM (en-GB short month + year). */
+export function labelForMonthKey(monthKey: string): string {
+  const [y, m] = monthKey.split("-").map(Number);
+  if (!y || !m) return monthKey;
+  const utc = new Date(Date.UTC(y, m - 1, 15, 12));
+  return utc.toLocaleDateString("en-GB", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+export function yearFromMonthKey(monthKey: string): number {
+  return Number(monthKey.slice(0, 4)) || new Date().getFullYear();
+}
+
+/** Build empty Jan–Dec rows for a calendar year. */
+export function emptyYearSalesHistory(
+  year: number,
+  defaults?: { monthKey?: string; target?: number; actual?: number },
+): SalesMonthRecord[] {
+  const rows: SalesMonthRecord[] = [];
+  for (let month = 1; month <= 12; month++) {
+    const monthKey = `${year}-${String(month).padStart(2, "0")}`;
+    const isFocus = defaults?.monthKey === monthKey;
+    rows.push({
+      monthKey,
+      label: labelForMonthKey(monthKey),
+      target: isFocus ? defaults?.target ?? 0 : 0,
+      actual: isFocus ? defaults?.actual ?? 0 : 0,
+    });
+  }
+  return rows;
+}
+
+function upsertSalesMonth(
+  history: SalesMonthRecord[],
+  monthKey: string,
+  patch: Partial<Pick<SalesMonthRecord, "target" | "actual">>,
+): SalesMonthRecord[] {
+  const label = labelForMonthKey(monthKey);
+  const year = yearFromMonthKey(monthKey);
+  let base =
+    history.length === 12 &&
+    history.every((r, i) => r.monthKey === `${year}-${String(i + 1).padStart(2, "0")}`)
+      ? history
+      : emptyYearSalesHistory(year);
+  // Keep any extra prior-year rows that already have data.
+  const extras = history.filter(
+    (r) => yearFromMonthKey(r.monthKey) !== year && (r.actual > 0 || r.target > 0),
+  );
+  if (!base.some((r) => r.monthKey === monthKey)) {
+    base = [...base, { monthKey, label, target: 0, actual: 0 }];
+  }
+  const merged = base.map((r) =>
+    r.monthKey === monthKey
+      ? {
+          ...r,
+          label,
+          target: patch.target ?? r.target,
+          actual: patch.actual ?? r.actual,
+        }
+      : r,
+  );
+  const byKey = new Map(merged.map((r) => [r.monthKey, r]));
+  for (const ex of extras) {
+    if (!byKey.has(ex.monthKey)) byKey.set(ex.monthKey, ex);
+  }
+  return [...byKey.values()].sort((a, b) => a.monthKey.localeCompare(b.monthKey));
+}
+
+/**
+ * Migrate / reconcile costTargets.salesMonthHistory from dayHistory + legacy
+ * single-slot target fields. Does not wipe existing v12 month rows.
+ */
+export function normalizeCostTargets(
+  raw: Partial<CostTargetsConfig> | undefined,
+  dayHistory: DayRecord[],
+  asOfDate: string,
+): CostTargetsConfig {
+  const seed = seedCostTargets;
+  const monthlySalesTarget = Math.max(
+    0,
+    Number(raw?.monthlySalesTarget ?? seed.monthlySalesTarget) || 0,
+  );
+  const monthlyUnitVolume = Math.max(
+    0,
+    Number(raw?.monthlyUnitVolume ?? seed.monthlyUnitVolume) || 0,
+  );
+  const shopName =
+    typeof raw?.shopName === "string" && raw.shopName.trim()
+      ? raw.shopName
+      : seed.shopName;
+  const currentKey = monthKeyFromDate(asOfDate);
+  const year = yearFromMonthKey(currentKey);
+
+  const saved = Array.isArray(raw?.salesMonthHistory)
+    ? raw!.salesMonthHistory!.filter(
+        (r): r is SalesMonthRecord =>
+          !!r &&
+          typeof r.monthKey === "string" &&
+          /^\d{4}-\d{2}$/.test(r.monthKey),
+      )
+    : [];
+
+  let history = emptyYearSalesHistory(year, {
+    monthKey: currentKey,
+    target: monthlySalesTarget,
+    actual: Math.max(0, Number(raw?.mtdSalesSeed ?? 0) || 0),
+  });
+
+  // Overlay saved rows (keep prior months / years with data).
+  const byKey = new Map(history.map((r) => [r.monthKey, r]));
+  for (const row of saved) {
+    byKey.set(row.monthKey, {
+      monthKey: row.monthKey,
+      label: labelForMonthKey(row.monthKey),
+      target: Math.max(0, Number(row.target) || 0),
+      actual: Math.max(0, Number(row.actual) || 0),
+    });
+  }
+
+  // Reconcile actuals from closed-day snapshots (source of truth for sales).
+  const salesByMonth = new Map<string, number>();
+  for (const day of dayHistory) {
+    if (!day?.date || day.date > asOfDate) continue;
+    const key = monthKeyFromDate(day.date);
+    salesByMonth.set(
+      key,
+      +((salesByMonth.get(key) ?? 0) + (Number(day.sales) || 0)).toFixed(2),
+    );
+  }
+  for (const [key, sales] of salesByMonth) {
+    const prev = byKey.get(key) ?? {
+      monthKey: key,
+      label: labelForMonthKey(key),
+      target: key === currentKey ? monthlySalesTarget : 0,
+      actual: 0,
+    };
+    byKey.set(key, {
+      ...prev,
+      label: labelForMonthKey(key),
+      // Prefer dayHistory sum when present; keep higher of saved vs history
+      // so a mid-day unsynced seed is not wiped below closed total.
+      actual: Math.max(prev.actual, sales),
+    });
+  }
+
+  history = [...byKey.values()].sort((a, b) =>
+    a.monthKey.localeCompare(b.monthKey),
+  );
+
+  const current =
+    history.find((r) => r.monthKey === currentKey) ??
+    ({
+      monthKey: currentKey,
+      label: labelForMonthKey(currentKey),
+      target: monthlySalesTarget,
+      actual: Math.max(0, Number(raw?.mtdSalesSeed ?? 0) || 0),
+    } satisfies SalesMonthRecord);
+
+  // Current month target: live field wins; seed into history.
+  const target = monthlySalesTarget;
+  history = upsertSalesMonth(history, currentKey, {
+    target,
+    actual: current.actual,
+  });
+
+  const mtdSalesSeed = history.find((r) => r.monthKey === currentKey)?.actual ?? 0;
+
+  return {
+    monthlySalesTarget: target,
+    monthlyUnitVolume,
+    monthLabel: labelForMonthKey(currentKey),
+    mtdSalesSeed,
+    shopName,
+    salesMonthHistory: history,
+  };
+}
+
+function historyOrSeed(
+  config: CostTargetsConfig,
+  monthKey: string,
+): SalesMonthRecord[] {
+  if (config.salesMonthHistory?.length) return config.salesMonthHistory;
+  return emptyYearSalesHistory(yearFromMonthKey(monthKey), {
+    monthKey,
+    target: config.monthlySalesTarget,
+    actual: config.mtdSalesSeed,
+  });
+}
+
+/** Keep salesMonthHistory.target in sync when Owner edits the live target. */
+export function syncCurrentMonthTarget(
+  config: CostTargetsConfig,
+  target: number,
+  asOfDate = kathmanduDate(),
+): CostTargetsConfig {
+  const monthKey = monthKeyFromDate(asOfDate);
+  const history = historyOrSeed(config, monthKey);
+  const prev = history.find((r) => r.monthKey === monthKey);
+  return {
+    ...config,
+    monthlySalesTarget: Math.max(0, target),
+    monthLabel: labelForMonthKey(monthKey),
+    salesMonthHistory: upsertSalesMonth(history, monthKey, {
+      target: Math.max(0, target),
+      actual: prev?.actual ?? config.mtdSalesSeed,
+    }),
+  };
+}
+
+/** Fold a closed day's sales into that month's durable record + MTD seed. */
+export function applyClosedDayToCostTargets(
+  config: CostTargetsConfig,
+  dayDate: string,
+  daySales: number,
+): CostTargetsConfig {
+  const monthKey = monthKeyFromDate(dayDate);
+  const history = historyOrSeed(config, monthKey);
+  const prev = history.find((r) => r.monthKey === monthKey);
+  const nextActual = +(
+    (prev?.actual ?? config.mtdSalesSeed) + daySales
+  ).toFixed(2);
+  const nextHistory = upsertSalesMonth(history, monthKey, {
+    target: prev?.target ?? config.monthlySalesTarget,
+    actual: nextActual,
+  });
+  // Close always runs for the open ops day; mirror MTD seed to that month.
+  return {
+    ...config,
+    salesMonthHistory: nextHistory,
+    mtdSalesSeed: nextActual,
+    monthLabel: labelForMonthKey(monthKey),
+  };
+}
+
+/** Subtract a reopened day's sales from the month record. */
+export function removeClosedDayFromCostTargets(
+  config: CostTargetsConfig,
+  dayDate: string,
+  daySales: number,
+): CostTargetsConfig {
+  const monthKey = monthKeyFromDate(dayDate);
+  const history = historyOrSeed(config, monthKey);
+  const prev = history.find((r) => r.monthKey === monthKey);
+  const nextActual = Math.max(
+    0,
+    +((prev?.actual ?? config.mtdSalesSeed) - daySales).toFixed(2),
+  );
+  const nextHistory = upsertSalesMonth(history, monthKey, {
+    target: prev?.target ?? config.monthlySalesTarget,
+    actual: nextActual,
+  });
+  return {
+    ...config,
+    salesMonthHistory: nextHistory,
+    mtdSalesSeed: nextActual,
+  };
+}
+
+/**
+ * After rolling to a new Kathmandu calendar day: keep prior months, open the
+ * new month slot (carry target), sync mirrors.
+ */
+export function rollCostTargetsToDate(
+  config: CostTargetsConfig,
+  nextDate: string,
+): CostTargetsConfig {
+  const nextKey = monthKeyFromDate(nextDate);
+  const history = historyOrSeed(config, nextKey);
+  const year = yearFromMonthKey(nextKey);
+  const byKey = new Map(
+    emptyYearSalesHistory(year).map((r) => [r.monthKey, r] as const),
+  );
+  for (const row of history) {
+    byKey.set(row.monthKey, {
+      ...row,
+      label: labelForMonthKey(row.monthKey),
+    });
+  }
+  const existing = byKey.get(nextKey);
+  const carriedTarget =
+    existing && existing.target > 0
+      ? existing.target
+      : config.monthlySalesTarget;
+  byKey.set(nextKey, {
+    monthKey: nextKey,
+    label: labelForMonthKey(nextKey),
+    target: carriedTarget,
+    actual: existing?.actual ?? 0,
+  });
+  const nextHistory = [...byKey.values()].sort((a, b) =>
+    a.monthKey.localeCompare(b.monthKey),
+  );
+  const current = nextHistory.find((r) => r.monthKey === nextKey)!;
+  return {
+    ...config,
+    salesMonthHistory: nextHistory,
+    monthlySalesTarget: current.target,
+    mtdSalesSeed: current.actual,
+    monthLabel: current.label,
+  };
+}
+
+/** Drop settled tickets so the next open day does not double-count sales. */
+export function pruneSettledOrders(orders: DemoOrder[]): DemoOrder[] {
+  return orders.filter(
+    (o) =>
+      o.status !== "paid" &&
+      o.status !== "served" &&
+      o.status !== "cancelled",
+  );
+}
+
+/** Year summary for Owner Cost UI (best month + 12 bars). */
+export function yearSalesTargetSummary(
+  config: CostTargetsConfig,
+  liveCurrentActual: number,
+  asOfDate = kathmanduDate(),
+) {
+  const currentKey = monthKeyFromDate(asOfDate);
+  const year = yearFromMonthKey(currentKey);
+  const history =
+    config.salesMonthHistory?.filter(
+      (r) => yearFromMonthKey(r.monthKey) === year,
+    ) ?? emptyYearSalesHistory(year);
+  const months = emptyYearSalesHistory(year).map((slot) => {
+    const hit = history.find((r) => r.monthKey === slot.monthKey);
+    const actual =
+      slot.monthKey === currentKey
+        ? liveCurrentActual
+        : hit?.actual ?? 0;
+    return {
+      monthKey: slot.monthKey,
+      label: slot.label,
+      shortLabel: slot.label.split(" ")[0] ?? slot.label,
+      target: hit?.target ?? (slot.monthKey === currentKey ? config.monthlySalesTarget : 0),
+      actual,
+      isCurrent: slot.monthKey === currentKey,
+    };
+  });
+  const maxActual = Math.max(0, ...months.map((m) => m.actual));
+  const best = months.reduce<(typeof months)[number] | null>((acc, m) => {
+    if (m.actual <= 0) return acc;
+    if (!acc || m.actual > acc.actual) return m;
+    return acc;
+  }, null);
+  return { year, months, maxActual, best, currentKey };
 }
 
 /** Full bill math for cashier — no hand totaling. */

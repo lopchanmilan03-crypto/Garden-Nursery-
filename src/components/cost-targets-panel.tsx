@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { SoftNumberInput } from "@/components/soft-number-input";
 import type { MenuCategory } from "@/lib/demo-data";
+import { yearSalesTargetSummary } from "@/lib/demo-data";
 import { useOps } from "@/lib/ops-store";
 import { cn, formatNpr } from "@/lib/utils";
 
@@ -68,6 +69,17 @@ export function CostTargetsPanel() {
   const oh = metrics.overhead;
   const shopName =
     state.costTargets.shopName || "Garden Restaurant · Kathmandu";
+  const [historyOpen, setHistoryOpen] = useState(true);
+  const [browseKey, setBrowseKey] = useState<string | null>(null);
+  const yearSummary = yearSalesTargetSummary(
+    state.costTargets,
+    target.actual,
+    state.dayClose.date,
+  );
+  const browsed =
+    yearSummary.months.find((m) => m.monthKey === browseKey) ??
+    yearSummary.months.find((m) => m.isCurrent) ??
+    yearSummary.months[0];
 
   function addFoodItem() {
     const name = newDish.name.trim();
@@ -205,6 +217,136 @@ export function CostTargetsPanel() {
             Edits apply live · Dash target % updates as you type
           </p>
         </div>
+      </section>
+
+      <section className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
+        <button
+          type="button"
+          className="flex w-full items-center justify-between gap-2 text-left"
+          onClick={() => setHistoryOpen((o) => !o)}
+          aria-expanded={historyOpen}
+        >
+          <div>
+            <p className="font-semibold text-[var(--garden-deep)]">
+              Year sales history
+            </p>
+            <p className="mt-0.5 text-xs text-[var(--garden-ink)]/50">
+              {yearSummary.year} · Asia/Kathmandu · compare months later
+            </p>
+          </div>
+          <span className="text-xs font-semibold text-[var(--garden-leaf)]">
+            {historyOpen ? "Hide" : "Show"}
+          </span>
+        </button>
+
+        {historyOpen ? (
+          <div className="mt-3 space-y-3">
+            <div className="rounded-xl bg-[var(--garden-fog)]/80 px-3 py-2.5">
+              <p className="text-[10px] uppercase tracking-wide text-[var(--garden-ink)]/45">
+                Best month so far
+              </p>
+              {yearSummary.best ? (
+                <p className="mt-0.5 text-sm font-semibold text-[var(--garden-deep)]">
+                  {yearSummary.best.label} · {formatNpr(yearSummary.best.actual)}
+                </p>
+              ) : (
+                <p className="mt-0.5 text-sm text-[var(--garden-ink)]/55">
+                  No closed sales yet this year
+                </p>
+              )}
+            </div>
+
+            <div className="flex gap-1 overflow-x-auto pb-1">
+              {yearSummary.months.map((m) => {
+                const selected = browsed?.monthKey === m.monthKey;
+                return (
+                  <button
+                    key={m.monthKey}
+                    type="button"
+                    onClick={() => setBrowseKey(m.monthKey)}
+                    className={cn(
+                      "min-h-9 shrink-0 rounded-lg px-2.5 text-xs font-semibold",
+                      selected
+                        ? "bg-[var(--garden-deep)] text-white"
+                        : m.isCurrent
+                          ? "bg-[var(--garden-leaf)]/15 text-[var(--garden-deep)]"
+                          : "bg-[var(--garden-fog)] text-[var(--garden-ink)]/70",
+                    )}
+                  >
+                    {m.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+
+            {browsed ? (
+              <div className="grid grid-cols-2 gap-2 text-sm">
+                <div className="rounded-xl bg-[var(--garden-fog)]/70 px-3 py-2">
+                  <p className="text-[10px] uppercase tracking-wide text-[var(--garden-ink)]/45">
+                    {browsed.label} target
+                  </p>
+                  <p className="mt-0.5 font-semibold tabular-nums text-[var(--garden-deep)]">
+                    {formatNpr(browsed.target)}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[var(--garden-fog)]/70 px-3 py-2">
+                  <p className="text-[10px] uppercase tracking-wide text-[var(--garden-ink)]/45">
+                    {browsed.isCurrent ? "MTD actual" : "Month actual"}
+                  </p>
+                  <p className="mt-0.5 font-semibold tabular-nums text-[var(--garden-deep)]">
+                    {formatNpr(browsed.actual)}
+                  </p>
+                </div>
+              </div>
+            ) : null}
+
+            <ul className="space-y-1.5" aria-label={`${yearSummary.year} sales by month`}>
+              {yearSummary.months.map((m) => {
+                const width =
+                  yearSummary.maxActual > 0 && m.actual > 0
+                    ? Math.max(4, (m.actual / yearSummary.maxActual) * 100)
+                    : 0;
+                return (
+                  <li key={m.monthKey}>
+                    <button
+                      type="button"
+                      className="flex w-full items-center gap-2 text-left"
+                      onClick={() => setBrowseKey(m.monthKey)}
+                    >
+                      <span
+                        className={cn(
+                          "w-8 shrink-0 text-[11px] font-semibold",
+                          m.isCurrent
+                            ? "text-[var(--garden-deep)]"
+                            : "text-[var(--garden-ink)]/55",
+                        )}
+                      >
+                        {m.shortLabel}
+                      </span>
+                      <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--garden-fog)]">
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-[width]",
+                            m.isCurrent
+                              ? "bg-[var(--garden-deep)]"
+                              : "bg-[var(--garden-leaf)]/70",
+                          )}
+                          style={{ width: `${width}%` }}
+                        />
+                      </div>
+                      <span className="w-[4.5rem] shrink-0 text-right text-[11px] font-semibold tabular-nums text-[var(--garden-deep)]">
+                        {formatNpr(m.actual)}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="text-[11px] text-[var(--garden-ink)]/45">
+              Prior months keep their target + actual when the month rolls.
+            </p>
+          </div>
+        ) : null}
       </section>
 
       <section className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
