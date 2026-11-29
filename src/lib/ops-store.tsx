@@ -38,6 +38,7 @@ import {
   type AuthRole,
   type AuthSession,
   type BillSplit,
+  applyClosedDayToCostTargets,
   buildDayRecord,
   createCostingForNewDish,
   dailyOverheadShare,
@@ -47,9 +48,15 @@ import {
   kathmanduDate,
   kathmanduHour,
   kathmanduTime,
+  monthKeyFromDate,
+  normalizeCostTargets,
   overheadLineAmount,
+  pruneSettledOrders,
+  removeClosedDayFromCostTargets,
+  rollCostTargetsToDate,
   syncOverheadExpenses,
   upsertDayHistory,
+  syncCurrentMonthTarget,
   type CostTargetsConfig,
   type DayRecord,
   type DemoOrder,
@@ -416,6 +423,23 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
     seed.monthlyOverheads,
   );
 
+  const dayHistory = parsed.dayHistory?.length
+    ? parsed.dayHistory
+    : seed.dayHistory;
+  const asOfDate = parsed.dayClose?.date ?? seed.dayClose.date;
+  // Do not let seed's empty salesMonthHistory shadow a legacy blob that only
+  // had monthlySalesTarget / mtdSalesSeed — normalize builds history itself.
+  const parsedTargets: Partial<CostTargetsConfig> = parsed.costTargets ?? {};
+  const costTargets = normalizeCostTargets(
+    {
+      ...seed.costTargets,
+      ...parsedTargets,
+      salesMonthHistory: parsedTargets.salesMonthHistory,
+    },
+    dayHistory,
+    asOfDate,
+  );
+
   return {
     ...seed,
     ...parsed,
@@ -428,15 +452,13 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
     ingredientPacks,
     dishCostRecipes,
     monthlyOverheads,
-    costTargets: { ...seed.costTargets, ...(parsed.costTargets ?? {}) },
-    dayHistory: parsed.dayHistory?.length
-      ? parsed.dayHistory
-      : seed.dayHistory,
+    costTargets,
+    dayHistory,
     expenses: syncOverheadExpenses(
       parsed.expenses?.length ? parsed.expenses : seed.expenses,
       monthlyOverheads,
-      parsed.dayClose?.date ?? seed.dayClose.date,
-      (parsed.costTargets ?? seed.costTargets).shopName,
+      asOfDate,
+      costTargets.shopName,
     ),
     settings: {
       ...seed.settings,
@@ -570,19 +592,55 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       const closingHour = prev.settings.dayClosingHour ?? 0;
       let next = prev;
 
-      // Past calendar day still open → snapshot & roll to today
+      // Past calendar day still open → snapshot, fold month sales, prune, roll
       if (next.dayClose.date < today && !next.dayClose.closed) {
         const record = buildDayRecord(next, {
           auto: true,
           closedAt: "23:59",
         });
-        next = {
+        const withClose = {
           ...next,
           dayHistory: upsertDayHistory(next.dayHistory, record),
+          costTargets: applyClosedDayToCostTargets(
+            next.costTargets,
+            record.date,
+            record.sales,
+          ),
+        };
+        next = {
+          ...withClose,
+          orders: pruneSettledOrders(withClose.orders),
+          costTargets: rollCostTargetsToDate(withClose.costTargets, today),
           dayClose: freshDayClose(today),
         };
       } else if (next.dayClose.date < today && next.dayClose.closed) {
-        next = { ...next, dayClose: freshDayClose(today) };
+        // Already closed earlier — fold if month actual lags dayHistory, then roll.
+        const existing = next.dayHistory.find(
+          (h) => h.date === next.dayClose.date,
+        );
+        let costTargets = next.costTargets;
+        if (existing) {
+          const monthKey = monthKeyFromDate(existing.date);
+          const monthActual =
+            costTargets.salesMonthHistory?.find((m) => m.monthKey === monthKey)
+              ?.actual ?? costTargets.mtdSalesSeed;
+          const historySum = next.dayHistory
+            .filter((h) => monthKeyFromDate(h.date) === monthKey)
+            .reduce((s, h) => s + h.sales, 0);
+          if (monthActual + 0.001 < historySum) {
+            costTargets = normalizeCostTargets(
+              costTargets,
+              next.dayHistory,
+              next.dayClose.date,
+            );
+          }
+        }
+        next = {
+          ...next,
+          orders: pruneSettledOrders(next.orders),
+          costTargets: rollCostTargetsToDate(costTargets, today),
+          dayClose: freshDayClose(today),
+        };
       }
 
       // Same day past closing hour → close (midnight = hour 0 next day handled above)
@@ -599,6 +657,11 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         next = {
           ...next,
           dayHistory: upsertDayHistory(next.dayHistory, record),
+          costTargets: applyClosedDayToCostTargets(
+            next.costTargets,
+            record.date,
+            record.sales,
+          ),
           dayClose: {
             ...next.dayClose,
             cash: record.cash,
@@ -711,7 +774,14 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   const updateCostTargets = useCallback(
     (targetsPatch: Partial<CostTargetsConfig>) =>
       patch((s) => {
-        const costTargets = { ...s.costTargets, ...targetsPatch };
+        let costTargets = { ...s.costTargets, ...targetsPatch };
+        if (targetsPatch.monthlySalesTarget != null) {
+          costTargets = syncCurrentMonthTarget(
+            costTargets,
+            targetsPatch.monthlySalesTarget,
+            s.dayClose.date,
+          );
+        }
         return {
           ...s,
           costTargets,
@@ -1484,6 +1554,11 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         return {
           ...s,
           dayHistory: upsertDayHistory(s.dayHistory, record),
+          costTargets: applyClosedDayToCostTargets(
+            s.costTargets,
+            record.date,
+            record.sales,
+          ),
           dayClose: {
             ...s.dayClose,
             cash: record.cash,
@@ -1504,9 +1579,17 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       patch((s) => {
         if (!s.dayClose.closed) return s;
         const date = s.dayClose.date;
+        const record = s.dayHistory.find((h) => h.date === date);
         return {
           ...s,
           dayHistory: s.dayHistory.filter((h) => h.date !== date),
+          costTargets: record
+            ? removeClosedDayFromCostTargets(
+                s.costTargets,
+                record.date,
+                record.sales,
+              )
+            : s.costTargets,
           dayClose: {
             ...s.dayClose,
             closed: false,
@@ -1568,7 +1651,9 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       takeawayOpen: state.kitchenTickets.filter(
         (t) => t.type === "takeaway" && t.status !== "bumped",
       ).length,
-      monthlyTarget: monthlyTargetProgress(state.costTargets, sale),
+      monthlyTarget: monthlyTargetProgress(state.costTargets, sale, {
+        dayClosed: state.dayClose.closed,
+      }),
     };
   }, [
     state.orders,
@@ -1576,6 +1661,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     state.settings,
     state.expenses,
     state.dayClose.date,
+    state.dayClose.closed,
     state.monthlyOverheads,
     state.stock,
     state.vendors,
@@ -1593,7 +1679,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       dayHistory: state.dayHistory,
       menu: state.menuItems,
       mtdSalesSeed: state.costTargets.mtdSalesSeed,
-      todaySales: liveMetrics.sale,
+      // Seed already includes today once the ops day is closed.
+      todaySales: state.dayClose.closed ? 0 : liveMetrics.sale,
       monthlyOverhead: monthlyOh,
     });
     const overhead = {
@@ -1616,6 +1703,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     state.dayHistory,
     state.menuItems,
     state.costTargets.mtdSalesSeed,
+    state.dayClose.closed,
     state.monthlyOverheads,
     state.ingredientPacks,
     state.dishCostRecipes,
