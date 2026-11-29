@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { BrandMark } from "@/components/brand-mark";
 import { PhoneShell } from "@/components/phone-nav";
 import { restaurant, roleProfiles, type AuthRole } from "@/lib/demo-data";
 import { useOps } from "@/lib/ops-store";
@@ -80,6 +81,11 @@ export default function LoginPage() {
     <PhoneShell>
       <div className="flex min-h-[100svh] flex-col bg-[linear-gradient(180deg,#e8f2ea_0%,var(--garden-sand)_42%)] px-5 pb-8 pt-[max(1.5rem,env(safe-area-inset-top))]">
         <header className="animate-rise pt-2">
+          <BrandMark
+            size={88}
+            priority
+            className="mb-4 shadow-[0_8px_24px_rgba(15,46,31,0.12)]"
+          />
           <p className="text-[10px] uppercase tracking-[0.28em] text-[var(--garden-leaf)]">
             Staff only · {restaurant.location}
           </p>

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
+import { BrandMark } from "@/components/brand-mark";
 import { PhoneNav, PhoneShell, type NavTab } from "@/components/phone-nav";
 import {
   OPS_TODAY,
@@ -217,13 +218,16 @@ function EmployeeInner() {
     >
       <header className="garden-sticky-header sticky top-0 z-20 border-b border-[var(--garden-leaf)]/10 bg-[#f2f5ef] px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <p className="font-[family-name:var(--font-display)] text-xl text-[var(--garden-deep)]">
-              Staff
-            </p>
-            <p className="text-xs text-[var(--garden-ink)]/50">
-              {state.session?.displayName}
-            </p>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <BrandMark size={36} decorative={false} />
+            <div className="min-w-0">
+              <p className="font-[family-name:var(--font-display)] text-xl text-[var(--garden-deep)]">
+                Staff
+              </p>
+              <p className="text-xs text-[var(--garden-ink)]/50">
+                {state.session?.displayName}
+              </p>
+            </div>
           </div>
           {metrics.lowStock.length > 0 && tab !== "stock" && (
             <button

@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { BrandLockup } from "@/components/brand-mark";
 import { cn } from "@/lib/utils";
-import { restaurant } from "@/lib/demo-data";
 
 const links = [
   { href: "/", label: "Home" },
@@ -28,9 +28,10 @@ export function SiteNav({
         dark ? "text-[var(--garden-mist)]" : "text-[var(--garden-deep)]",
       )}
     >
-      <Link href="/" className="font-[family-name:var(--font-display)] text-xl">
-        {restaurant.name}
-      </Link>
+      <BrandLockup
+        size={32}
+        nameClassName={dark ? "text-[var(--garden-mist)]" : undefined}
+      />
       <nav className="flex flex-wrap justify-end gap-1">
         {links.map((link) => {
           const active =
