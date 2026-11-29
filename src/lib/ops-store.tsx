@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -70,7 +71,10 @@ import {
   type Vendor,
 } from "@/lib/demo-data";
 
-/** Bump when seed baseline changes so browsers pick up a fresh zero start. */
+/**
+ * Current durable ops key. Bump only when seed baseline must force a soft
+ * refresh — always migrate legacy → current (never delete-first).
+ */
 const STORAGE_KEY = "garden-restaurant-ops-v12";
 const LEGACY_STORAGE_KEYS = [
   "garden-restaurant-ops-v11",
@@ -79,6 +83,72 @@ const LEGACY_STORAGE_KEYS = [
   "garden-restaurant-ops-v8",
   "garden-restaurant-ops-v7",
 ];
+
+/** Read current key first; fall back to legacy without wiping. */
+function readOpsRawFromStorage(): { raw: string; fromLegacy: boolean } | null {
+  try {
+    const current = localStorage.getItem(STORAGE_KEY);
+    if (current) return { raw: current, fromLegacy: false };
+    for (const key of LEGACY_STORAGE_KEYS) {
+      const raw = localStorage.getItem(key);
+      if (raw) return { raw, fromLegacy: true };
+    }
+  } catch {
+    /* private mode / blocked */
+  }
+  return null;
+}
+
+function clearLegacyOpsKeys() {
+  for (const key of LEGACY_STORAGE_KEYS) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function writeOpsToStorage(state: OpsState) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+/**
+ * Keep Owner-entered overhead amounts across seed/structure refreshes.
+ * Seed defines the line list; saved amounts / staff × pay win per id (or kind).
+ */
+function mergeMonthlyOverheads(
+  saved: OverheadLine[] | undefined,
+  seed: OverheadLine[],
+): OverheadLine[] {
+  if (!saved?.length) return structuredClone(seed);
+  const byId = new Map(saved.map((o) => [o.id, o]));
+  const byKind = new Map(saved.map((o) => [o.kind, o]));
+  const merged = seed.map((s) => {
+    const hit = byId.get(s.id) ?? byKind.get(s.kind);
+    if (!hit) return { ...s };
+    const next: OverheadLine = {
+      ...s,
+      ...hit,
+      id: s.id,
+      kind: s.kind,
+      label: hit.label?.trim() ? hit.label : s.label,
+    };
+    if (next.kind === "salary") {
+      const count = next.staffCount ?? 0;
+      const pay = next.payPerStaff ?? 0;
+      next.staffCount = count;
+      next.payPerStaff = pay;
+      next.monthlyAmount = count * pay;
+    }
+    return next;
+  });
+  for (const row of saved) {
+    if (merged.some((m) => m.id === row.id || m.kind === row.kind)) continue;
+    merged.push(row);
+  }
+  return merged;
+}
 
 type PlaceOrderInput = {
   table: string | null;
@@ -341,6 +411,11 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
     menuItems,
   );
 
+  const monthlyOverheads = mergeMonthlyOverheads(
+    parsed.monthlyOverheads,
+    seed.monthlyOverheads,
+  );
+
   return {
     ...seed,
     ...parsed,
@@ -352,18 +427,14 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
       : seed.attendance,
     ingredientPacks,
     dishCostRecipes,
-    monthlyOverheads: parsed.monthlyOverheads?.length
-      ? parsed.monthlyOverheads
-      : seed.monthlyOverheads,
+    monthlyOverheads,
     costTargets: { ...seed.costTargets, ...(parsed.costTargets ?? {}) },
     dayHistory: parsed.dayHistory?.length
       ? parsed.dayHistory
       : seed.dayHistory,
     expenses: syncOverheadExpenses(
       parsed.expenses?.length ? parsed.expenses : seed.expenses,
-      parsed.monthlyOverheads?.length
-        ? parsed.monthlyOverheads
-        : seed.monthlyOverheads,
+      monthlyOverheads,
       parsed.dayClose?.date ?? seed.dayClose.date,
       (parsed.costTargets ?? seed.costTargets).shopName,
     ),
@@ -396,60 +467,83 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<OpsState>(() => createSeedState());
   const [ready, setReady] = useState(false);
   const stateRef = useRef(state);
+  const readyRef = useRef(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     stateRef.current = state;
   }, [state]);
 
+  /** Commit next state + keep stateRef aligned for hide/flush races. */
+  const commitState = useCallback((next: OpsState) => {
+    stateRef.current = next;
+    setState(next);
+  }, []);
+
+  const persistNow = useCallback(() => {
+    if (!readyRef.current) return;
+    try {
+      writeOpsToStorage(stateRef.current);
+      clearLegacyOpsKeys();
+    } catch {
+      /* quota / private mode */
+    }
+  }, []);
+
   useEffect(() => {
     // Hydrate once from localStorage (client-only; avoid SSR mismatch).
+    // Migrate legacy → v12 without delete-first (preserves overhead + rest).
     try {
-      for (const key of LEGACY_STORAGE_KEYS) {
-        localStorage.removeItem(key);
-      }
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
+      const found = readOpsRawFromStorage();
+      if (found) {
+        const merged = mergeState(JSON.parse(found.raw) as Partial<OpsState>);
         // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional one-shot hydrate
-        setState(mergeState(JSON.parse(raw) as Partial<OpsState>));
+        commitState(merged);
+        try {
+          writeOpsToStorage(merged);
+          if (found.fromLegacy) clearLegacyOpsKeys();
+        } catch {
+          /* keep in-memory; retry on next persist */
+        }
       }
     } catch {
-      /* keep seed */
+      /* keep seed — do not persist seed over a corrupt key here */
     }
+    readyRef.current = true;
     setReady(true);
-  }, []);
+  }, [commitState]);
 
   // Debounce persistence — SoftNumberInput / live Dash edits fire often.
   useEffect(() => {
     if (!ready) return;
     const id = window.setTimeout(() => {
-      try {
-        localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify(stateRef.current),
-        );
-      } catch {
-        /* quota / private mode */
-      }
-    }, 350);
+      persistNow();
+    }, 200);
     return () => window.clearTimeout(id);
-  }, [state, ready]);
+  }, [state, ready, persistNow]);
 
   useEffect(() => {
+    // Sync write: SoftNumberInput listens in capture and commitState()s
+    // into stateRef before this bubble-phase flush runs.
     function flush() {
+      if (!readyRef.current) return;
       try {
-        localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify(stateRef.current),
-        );
+        writeOpsToStorage(stateRef.current);
+        clearLegacyOpsKeys();
       } catch {
         /* ignore */
       }
     }
+    function onVisibility() {
+      if (document.visibilityState === "hidden") flush();
+    }
     window.addEventListener("pagehide", flush);
     window.addEventListener("beforeunload", flush);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("pagehide", flush);
       window.removeEventListener("beforeunload", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+      flush();
     };
   }, []);
 
@@ -457,14 +551,14 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     function onStorage(e: StorageEvent) {
       if (e.key !== STORAGE_KEY || !e.newValue) return;
       try {
-        setState(mergeState(JSON.parse(e.newValue) as Partial<OpsState>));
+        commitState(mergeState(JSON.parse(e.newValue) as Partial<OpsState>));
       } catch {
         /* ignore */
       }
     }
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, []);
+  }, [commitState]);
 
   /** Auto day-close + roll forward in Asia/Kathmandu. */
   useEffect(() => {
@@ -523,22 +617,33 @@ export function OpsProvider({ children }: { children: ReactNode }) {
 
     setState((prev) => {
       const next = applyAutoClose(prev);
-      return next === prev ? prev : next;
+      if (next === prev) return prev;
+      stateRef.current = next;
+      return next;
     });
 
     const id = window.setInterval(() => {
       setState((prev) => {
         const next = applyAutoClose(prev);
-        return next === prev ? prev : next;
+        if (next === prev) return prev;
+        stateRef.current = next;
+        return next;
       });
     }, 60_000);
 
     return () => window.clearInterval(id);
   }, [ready]);
 
-  const patch = useCallback((fn: (prev: OpsState) => OpsState) => {
-    setState(fn);
-  }, []);
+  // Eager stateRef update so SoftNumberInput capture → pagehide bubble
+  // flush (microtask) sees the latest overhead; setState stays functional
+  // via commit of the same next snapshot.
+  const patch = useCallback(
+    (fn: (prev: OpsState) => OpsState) => {
+      const next = fn(stateRef.current);
+      commitState(next);
+    },
+    [commitState],
+  );
 
   const enterAs = useCallback(async (role: AuthRole) => {
     const session = sessionForRole(role);
@@ -546,8 +651,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
 
     // Apply client session first so AuthGate / localStorage hydrate work
     // even if the cookie request is slow or the host rejects Secure cookies.
-    const next = (prev: OpsState): OpsState => ({
-      ...prev,
+    const merged = {
+      ...stateRef.current,
       session,
       role: authRoleToOpsRole(session.role),
       waiterName:
@@ -555,17 +660,14 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         session.role === "owner" ||
         session.role === "cashier"
           ? session.displayName
-          : prev.waiterName,
-    });
-    setState((prev) => {
-      const merged = next(prev);
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-      } catch {
-        /* ignore */
-      }
-      return merged;
-    });
+          : stateRef.current.waiterName,
+    };
+    commitState(merged);
+    try {
+      writeOpsToStorage(merged);
+    } catch {
+      /* ignore */
+    }
 
     try {
       await fetch("/api/session", {
@@ -578,7 +680,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       /* cookie is best-effort; client session still set */
     }
     return true;
-  }, []);
+  }, [commitState]);
 
   const logout = useCallback(async () => {
     try {
@@ -1417,19 +1519,16 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   );
 
   const resetDemo = useCallback(() => {
-    const session = state.session;
+    const session = stateRef.current.session;
     const next = { ...createSeedState(), session };
     try {
-      for (const key of LEGACY_STORAGE_KEYS) {
-        localStorage.removeItem(key);
-      }
-      localStorage.removeItem(STORAGE_KEY);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      clearLegacyOpsKeys();
+      writeOpsToStorage(next);
     } catch {
       /* ignore quota / private mode */
     }
-    setState(next);
-  }, [state.session]);
+    commitState(next);
+  }, [commitState]);
 
   const payableTotal = useCallback(
     (order: DemoOrder) =>

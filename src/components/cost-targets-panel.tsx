@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SoftNumberInput } from "@/components/soft-number-input";
 import type { MenuCategory } from "@/lib/demo-data";
 import { useOps } from "@/lib/ops-store";
@@ -44,6 +44,25 @@ export function CostTargetsPanel() {
     stockSkuId: "",
   });
   const [attachFor, setAttachFor] = useState<Record<string, string>>({});
+  const [ohSaved, setOhSaved] = useState(false);
+  const ohSnapshot = useRef<string | null>(null);
+  const ohSavedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const key = JSON.stringify(state.monthlyOverheads);
+    if (ohSnapshot.current === null) {
+      ohSnapshot.current = key;
+      return;
+    }
+    if (ohSnapshot.current === key) return;
+    ohSnapshot.current = key;
+    setOhSaved(true);
+    if (ohSavedTimer.current) clearTimeout(ohSavedTimer.current);
+    ohSavedTimer.current = setTimeout(() => setOhSaved(false), 1400);
+    return () => {
+      if (ohSavedTimer.current) clearTimeout(ohSavedTimer.current);
+    };
+  }, [state.monthlyOverheads]);
 
   const target = metrics.monthlyTarget;
   const oh = metrics.overhead;
@@ -189,13 +208,26 @@ export function CostTargetsPanel() {
       </section>
 
       <section className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
-        <p className="font-semibold text-[var(--garden-deep)]">
-          Monthly overhead
-        </p>
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="font-semibold text-[var(--garden-deep)]">
+            Monthly overhead
+          </p>
+          <p
+            className={cn(
+              "text-[11px] font-medium transition-opacity",
+              ohSaved
+                ? "text-[var(--garden-leaf)] opacity-100"
+                : "opacity-0",
+            )}
+            aria-live="polite"
+          >
+            Saved
+          </p>
+        </div>
         <p className="mt-1 text-xs text-[var(--garden-ink)]/50">
-          Edits apply live to Dash (today expenses, profit, payables) ·{" "}
-          {formatNpr(oh.monthly)} / mo · ~{formatNpr(oh.daily)} / day · ~
-          {formatNpr(oh.perUnit)} / dish
+          Auto-saves on this phone · live on Dash (today expenses, profit,
+          payables) · {formatNpr(oh.monthly)} / mo · ~{formatNpr(oh.daily)} /
+          day · ~{formatNpr(oh.perUnit)} / dish
         </p>
         <p className="mt-2 rounded-xl bg-[var(--garden-fog)]/80 px-3 py-2 text-xs text-[var(--garden-ink)]/60">
           Est.{" "}

@@ -40,16 +40,29 @@ export function SoftNumberInput({
     if (!focused) setText(String(value));
   }, [value, focused]);
 
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-      if (pending.current != null) {
-        onCommitRef.current(pending.current);
-        pending.current = null;
-      }
-    },
-    [],
-  );
+  function flushPending() {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const next = pending.current;
+    pending.current = null;
+    if (next != null) onCommitRef.current(next);
+  }
+
+  // Flush typed-but-uncommitted values on unmount / PWA background / refresh
+  // so monthly overhead (and other soft fields) land in ops storage.
+  // Capture phase runs before OpsProvider’s storage flush on the same events.
+  useEffect(() => {
+    function onHide() {
+      if (document.visibilityState === "hidden") flushPending();
+    }
+    window.addEventListener("pagehide", flushPending, true);
+    document.addEventListener("visibilitychange", onHide, true);
+    return () => {
+      window.removeEventListener("pagehide", flushPending, true);
+      document.removeEventListener("visibilitychange", onHide, true);
+      flushPending();
+    };
+  }, []);
 
   function scheduleCommit(n: number) {
     pending.current = n;

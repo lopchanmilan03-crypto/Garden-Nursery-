@@ -1070,7 +1070,7 @@ function AdminInner() {
                 Clears this phone’s saved ops (sales, bills, stock qty, expenses,
                 day history, payables) back to zero. Keeps menu &amp; pack
                 definitions. Uses localStorage key{" "}
-                <span className="font-mono">garden-restaurant-ops-v10</span>.
+                <span className="font-mono">garden-restaurant-ops-v12</span>.
               </p>
               <button
                 type="button"
