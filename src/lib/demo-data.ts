@@ -454,140 +454,35 @@ export const menuItems = seedMenuItems;
 
 export const seedTables: TableSeat[] = [
   { id: "t1", label: "T1 · Patio", seats: 2, status: "open" },
-  { id: "t2", label: "T2 · Patio", seats: 4, status: "seated", orderId: "ord-1042" },
-  { id: "t3", label: "T3 · Window", seats: 2, status: "ordered", orderId: "ord-1041" },
+  { id: "t2", label: "T2 · Patio", seats: 4, status: "open" },
+  { id: "t3", label: "T3 · Window", seats: 2, status: "open" },
   { id: "t4", label: "T4 · Window", seats: 4, status: "open" },
   { id: "t5", label: "T5 · Garden", seats: 4, status: "open" },
-  { id: "t6", label: "T6 · Garden", seats: 4, status: "seated", orderId: "ord-1040" },
+  { id: "t6", label: "T6 · Garden", seats: 4, status: "open" },
 ];
 
 export const demoTables = seedTables;
 
-export const seedOrders: DemoOrder[] = [
-  {
-    id: "ord-1042",
-    table: "T2",
-    guest: "Anisha R.",
-    items: ["Garden Filter Coffee ×1", "Terrace Green Salad ×1"],
-    lines: [
-      { menuItemId: "filter-coffee", name: "Garden Filter Coffee", qty: 1 },
-      { menuItemId: "salad", name: "Terrace Green Salad", qty: 1 },
-    ],
-    total: 460,
-    status: "preparing",
-    placedAt: "14:38",
-    type: "dine-in",
-  },
-  {
-    id: "ord-1041",
-    table: "T3",
-    guest: "Pratik S.",
-    items: ["Garden Dal Bhat ×1", "Masala Chiya ×1"],
-    lines: [
-      { menuItemId: "dal-bhat", name: "Garden Dal Bhat", qty: 1 },
-      { menuItemId: "chiya", name: "Masala Chiya", qty: 1 },
-    ],
-    total: 485,
-    status: "ready",
-    placedAt: "14:21",
-    type: "dine-in",
-  },
-  {
-    id: "ord-1040",
-    table: "T6",
-    guest: "Laptop guest",
-    items: ["Garden Filter Coffee ×2", "Walnut Brownie ×1"],
-    lines: [
-      { menuItemId: "filter-coffee", name: "Garden Filter Coffee", qty: 2 },
-      { menuItemId: "brownie", name: "Walnut Brownie", qty: 1 },
-    ],
-    total: 600,
-    status: "served",
-    placedAt: "13:55",
-    type: "dine-in",
-    payMethod: "upi",
-  },
-  {
-    id: "ord-1039",
-    table: "T4",
-    guest: "Walk-in",
-    items: ["Mint Lemonade ×1", "Steam Momos (6) ×1"],
-    lines: [
-      { menuItemId: "lemonade", name: "Mint Lemonade", qty: 1 },
-      { menuItemId: "momos", name: "Steam Momos (6)", qty: 1 },
-    ],
-    total: 440,
-    status: "paid",
-    placedAt: "13:40",
-    type: "dine-in",
-    payMethod: "cash",
-  },
-  {
-    id: "ord-1038",
-    table: "T1",
-    guest: "Morning regular",
-    items: ["Garden Filter Coffee ×1", "Masala Chiya ×2", "Garden Dal Bhat ×1"],
-    lines: [
-      { menuItemId: "filter-coffee", name: "Garden Filter Coffee", qty: 1 },
-      { menuItemId: "chiya", name: "Masala Chiya", qty: 2 },
-      { menuItemId: "dal-bhat", name: "Garden Dal Bhat", qty: 1 },
-    ],
-    total: 700,
-    status: "paid",
-    placedAt: "10:15",
-    type: "dine-in",
-    payMethod: "cash",
-  },
-];
+/** Fresh start — no open bills / sales history (bug-hunt baseline). */
+export const seedOrders: DemoOrder[] = [];
 
 export const demoOrders = seedOrders;
 
-export const seedKitchenTickets: KitchenTicket[] = [
-  {
-    id: "kt-2200",
-    orderId: "ord-1042",
-    table: "T2",
-    type: "dine-in",
-    guest: "Anisha R.",
-    waiter: "Ram",
-    lines: [
-      { menuItemId: "filter-coffee", name: "Garden Filter Coffee", qty: 1 },
-      { menuItemId: "salad", name: "Terrace Green Salad", qty: 1 },
-    ],
-    status: "preparing",
-    placedAt: "14:38",
-    total: 460,
-  },
-  {
-    id: "kt-2199",
-    orderId: "ord-1041",
-    table: "T3",
-    type: "dine-in",
-    guest: "Pratik S.",
-    waiter: "Sita",
-    lines: [
-      { menuItemId: "dal-bhat", name: "Garden Dal Bhat", qty: 1 },
-      { menuItemId: "chiya", name: "Masala Chiya", qty: 1 },
-    ],
-    status: "ready",
-    placedAt: "14:21",
-    total: 485,
-  },
-];
+export const seedKitchenTickets: KitchenTicket[] = [];
 
 export const seedStock: StockItem[] = [
-  { id: "sku-dal", name: "Masoor dal", unit: "kg", qty: 8, lowAt: 4, category: "Dry" },
-  { id: "sku-noodles", name: "Thukpa noodles", unit: "kg", qty: 3, lowAt: 5, category: "Dry" },
-  { id: "sku-momo", name: "Momo wrappers", unit: "pack", qty: 12, lowAt: 6, category: "Frozen" },
-  { id: "sku-flour", name: "Atta / flour", unit: "kg", qty: 15, lowAt: 5, category: "Dry" },
-  { id: "sku-greens", name: "Garden greens", unit: "bunch", qty: 4, lowAt: 6, category: "Fresh" },
-  { id: "sku-potato", name: "Potato", unit: "kg", qty: 18, lowAt: 8, category: "Fresh" },
-  { id: "sku-tea", name: "Chiya leaves", unit: "kg", qty: 2.5, lowAt: 1, category: "Beverage" },
-  { id: "sku-coffee", name: "Nepali beans", unit: "kg", qty: 1.2, lowAt: 1.5, category: "Beverage" },
-  { id: "sku-lemon", name: "Lemon", unit: "kg", qty: 3, lowAt: 2, category: "Fresh" },
-  { id: "sku-yogurt", name: "Yogurt", unit: "L", qty: 6, lowAt: 4, category: "Dairy" },
-  { id: "sku-rice", name: "Rice (sel)", unit: "kg", qty: 10, lowAt: 5, category: "Dry" },
-  { id: "sku-cocoa", name: "Cocoa powder", unit: "kg", qty: 0.8, lowAt: 1, category: "Baking" },
+  { id: "sku-dal", name: "Masoor dal", unit: "kg", qty: 0, lowAt: 4, category: "Dry" },
+  { id: "sku-noodles", name: "Thukpa noodles", unit: "kg", qty: 0, lowAt: 5, category: "Dry" },
+  { id: "sku-momo", name: "Momo wrappers", unit: "pack", qty: 0, lowAt: 6, category: "Frozen" },
+  { id: "sku-flour", name: "Atta / flour", unit: "kg", qty: 0, lowAt: 5, category: "Dry" },
+  { id: "sku-greens", name: "Garden greens", unit: "bunch", qty: 0, lowAt: 6, category: "Fresh" },
+  { id: "sku-potato", name: "Potato", unit: "kg", qty: 0, lowAt: 8, category: "Fresh" },
+  { id: "sku-tea", name: "Chiya leaves", unit: "kg", qty: 0, lowAt: 1, category: "Beverage" },
+  { id: "sku-coffee", name: "Nepali beans", unit: "kg", qty: 0, lowAt: 1.5, category: "Beverage" },
+  { id: "sku-lemon", name: "Lemon", unit: "kg", qty: 0, lowAt: 2, category: "Fresh" },
+  { id: "sku-yogurt", name: "Yogurt", unit: "L", qty: 0, lowAt: 4, category: "Dairy" },
+  { id: "sku-rice", name: "Rice (sel)", unit: "kg", qty: 0, lowAt: 5, category: "Dry" },
+  { id: "sku-cocoa", name: "Cocoa powder", unit: "kg", qty: 0, lowAt: 1, category: "Baking" },
 ];
 
 export const seedExpenseCategories: ExpenseCategory[] = [
@@ -614,14 +509,14 @@ export const seedVendors: Vendor[] = [
     id: "ven-kalimati",
     name: "Kalimati Fresh Mart",
     phone: "9801112233",
-    dues: 4200,
+    dues: 0,
     category: "Vegetables",
   },
   {
     id: "ven-dairy",
     name: "Himalayan Dairy Co-op",
     phone: "9841223344",
-    dues: 1800,
+    dues: 0,
     category: "Dairy",
   },
   {
@@ -635,115 +530,15 @@ export const seedVendors: Vendor[] = [
     id: "ven-meat",
     name: "Bhaktapur Meat House",
     phone: "9812334455",
-    dues: 3500,
+    dues: 0,
     category: "Meat",
   },
 ];
 
-export const seedExpenses: Expense[] = [
-  {
-    id: "ex-1",
-    categoryId: "exp-veg",
-    label: "Morning vegetable run",
-    amount: 2400,
-    vendorId: "ven-kalimati",
-    date: "2026-11-28",
-    paid: true,
-  },
-  {
-    id: "ex-2",
-    categoryId: "exp-dairy",
-    label: "Yogurt & milk",
-    amount: 1200,
-    vendorId: "ven-dairy",
-    date: "2026-11-28",
-    paid: false,
-  },
-  {
-    id: "ex-3",
-    categoryId: "exp-gas",
-    label: "LPG cylinder",
-    amount: 1900,
-    vendorId: "ven-gas",
-    date: "2026-11-27",
-    paid: true,
-  },
-  {
-    id: "ex-4",
-    categoryId: "exp-meat",
-    label: "Chicken for momos",
-    amount: 3200,
-    vendorId: "ven-meat",
-    date: "2026-11-27",
-    paid: false,
-  },
-  {
-    id: "ex-5",
-    categoryId: "exp-misc",
-    label: "Planter soil & pots",
-    amount: 650,
-    date: "2026-11-26",
-    paid: true,
-  },
-  {
-    id: "ex-8",
-    categoryId: "exp-vendor",
-    label: "Kalimati weekly settlement",
-    amount: 4200,
-    vendorId: "ven-kalimati",
-    date: "2026-11-27",
-    paid: false,
-  },
-];
+/** No ops expenses until Owner / Staff add them (overhead rows sync at 0). */
+export const seedExpenses: Expense[] = [];
 
-export const seedAttendance: AttendanceRecord[] = [
-  {
-    id: "att-1",
-    staffId: "st-sita",
-    date: OPS_TODAY,
-    clockIn: "06:58",
-    scheduledStart: "07:00",
-    status: "working",
-  },
-  {
-    id: "att-2",
-    staffId: "st-ram",
-    date: OPS_TODAY,
-    scheduledStart: "15:00",
-    status: "absent",
-  },
-  {
-    id: "att-3",
-    staffId: "st-chef",
-    date: OPS_TODAY,
-    clockIn: "09:12",
-    scheduledStart: "09:00",
-    status: "working",
-  },
-  {
-    id: "att-4",
-    staffId: "st-cash",
-    date: OPS_TODAY,
-    scheduledStart: "08:00",
-    status: "absent",
-  },
-  {
-    id: "att-5",
-    staffId: "st-help",
-    date: OPS_TODAY,
-    clockIn: "08:05",
-    scheduledStart: "08:00",
-    status: "working",
-  },
-  {
-    id: "att-6",
-    staffId: "st-owner",
-    date: OPS_TODAY,
-    clockIn: "08:30",
-    scheduledStart: "08:00",
-    status: "working",
-  },
-];
+export const seedAttendance: AttendanceRecord[] = [];
 
 export const seedStaff: StaffMember[] = [
   {
@@ -752,7 +547,7 @@ export const seedStaff: StaffMember[] = [
     role: "owner",
     shift: "Flexible",
     salary: 0,
-    presentToday: true,
+    presentToday: false,
     phone: "9800000001",
   },
   {
@@ -761,7 +556,7 @@ export const seedStaff: StaffMember[] = [
     role: "waiter",
     shift: "Morning 7–15",
     salary: 28000,
-    presentToday: true,
+    presentToday: false,
     phone: "9800000002",
   },
   {
@@ -770,7 +565,7 @@ export const seedStaff: StaffMember[] = [
     role: "waiter",
     shift: "Evening 15–22",
     salary: 28000,
-    presentToday: true,
+    presentToday: false,
     phone: "9800000003",
   },
   {
@@ -779,7 +574,7 @@ export const seedStaff: StaffMember[] = [
     role: "kitchen",
     shift: "Full day 9–21",
     salary: 45000,
-    presentToday: true,
+    presentToday: false,
     phone: "9800000004",
   },
   {
@@ -797,18 +592,18 @@ export const seedStaff: StaffMember[] = [
     role: "helper",
     shift: "Full day",
     salary: 22000,
-    presentToday: true,
+    presentToday: false,
     phone: "9800000006",
   },
 ];
 
 export const seedMonthly: MonthlyPoint[] = [
-  { month: "Jun", sales: 385000, kharcha: 210000, profit: 175000 },
-  { month: "Jul", sales: 402000, kharcha: 225000, profit: 177000 },
-  { month: "Aug", sales: 418000, kharcha: 232000, profit: 186000 },
-  { month: "Sep", sales: 395000, kharcha: 240000, profit: 155000 },
-  { month: "Oct", sales: 455000, kharcha: 248000, profit: 207000 },
-  { month: "Nov", sales: 312000, kharcha: 168000, profit: 144000 },
+  { month: "Jun", sales: 0, kharcha: 0, profit: 0 },
+  { month: "Jul", sales: 0, kharcha: 0, profit: 0 },
+  { month: "Aug", sales: 0, kharcha: 0, profit: 0 },
+  { month: "Sep", sales: 0, kharcha: 0, profit: 0 },
+  { month: "Oct", sales: 0, kharcha: 0, profit: 0 },
+  { month: "Nov", sales: 0, kharcha: 0, profit: 0 },
 ];
 
 /** Last 7 days demo series for owner dash charts (Asia/Kathmandu labels). */
@@ -820,13 +615,13 @@ export type DaySeriesPoint = {
 };
 
 export const seedWeekSeries: DaySeriesPoint[] = [
-  { label: "Sun", date: "2026-11-22", sales: 18500, expenses: 9200 },
-  { label: "Mon", date: "2026-11-23", sales: 21200, expenses: 11800 },
-  { label: "Tue", date: "2026-11-24", sales: 19800, expenses: 10500 },
-  { label: "Wed", date: "2026-11-25", sales: 24100, expenses: 13200 },
-  { label: "Thu", date: "2026-11-26", sales: 22600, expenses: 14100 },
-  { label: "Fri", date: "2026-11-27", sales: 26800, expenses: 15200 },
-  { label: "Sat", date: "2026-11-28", sales: 2068, expenses: 3600 },
+  { label: "Sun", date: "2026-11-22", sales: 0, expenses: 0 },
+  { label: "Mon", date: "2026-11-23", sales: 0, expenses: 0 },
+  { label: "Tue", date: "2026-11-24", sales: 0, expenses: 0 },
+  { label: "Wed", date: "2026-11-25", sales: 0, expenses: 0 },
+  { label: "Thu", date: "2026-11-26", sales: 0, expenses: 0 },
+  { label: "Fri", date: "2026-11-27", sales: 0, expenses: 0 },
+  { label: "Sat", date: "2026-11-28", sales: 0, expenses: 0 },
 ];
 
 export const paymentMethods = [
@@ -981,44 +776,8 @@ const defaultSettings: OpsSettings = {
   dayClosingHour: 0,
 };
 
-/** Demo past closed days (Nepal time). */
-export const seedDayHistory: DayRecord[] = [
-  {
-    date: "2026-11-27",
-    closedAt: "22:01",
-    sales: 26800,
-    expenses: 15200,
-    profit: 11600,
-    cash: 14200,
-    card: 4600,
-    upi: 8000,
-    openBills: 0,
-    auto: true,
-  },
-  {
-    date: "2026-11-26",
-    closedAt: "22:00",
-    sales: 22600,
-    expenses: 14100,
-    profit: 8500,
-    cash: 11800,
-    card: 3200,
-    upi: 7600,
-    openBills: 1,
-    auto: true,
-  },
-  {
-    date: "2026-11-25",
-    closedAt: "21:58",
-    sales: 24100,
-    expenses: 13200,
-    profit: 10900,
-    cash: 15100,
-    card: 2800,
-    upi: 6200,
-    openBills: 0,
-  },
-];
+/** Fresh start — no past closed days. */
+export const seedDayHistory: DayRecord[] = [];
 
 /** Asia/Kathmandu calendar date YYYY-MM-DD. */
 export function kathmanduDate(d = new Date()): string {
@@ -1206,33 +965,33 @@ export const seedDishCostRecipes: DishCostRecipe[] = [
   },
 ];
 
-/** Major monthly overhead — rent, salary, utilities. */
+/** Overhead line structure kept — amounts start at 0 for a clean Dash. */
 export const seedMonthlyOverheads: OverheadLine[] = [
   {
     id: "oh-rent",
     label: "Shop rent",
-    monthlyAmount: 85000,
+    monthlyAmount: 0,
     kind: "rent",
   },
   {
     id: "oh-salary",
     label: "Salaries",
-    monthlyAmount: 155000,
+    monthlyAmount: 0,
     kind: "salary",
-    staffCount: 5,
-    payPerStaff: 31000,
+    staffCount: 0,
+    payPerStaff: 0,
   },
-  { id: "oh-gas", label: "Gas (LPG)", monthlyAmount: 12000, kind: "gas" },
-  { id: "oh-elec", label: "Electricity", monthlyAmount: 18000, kind: "electricity" },
-  { id: "oh-water", label: "Water", monthlyAmount: 3500, kind: "water" },
-  { id: "oh-other", label: "Misc / packaging", monthlyAmount: 8000, kind: "other" },
+  { id: "oh-gas", label: "Gas (LPG)", monthlyAmount: 0, kind: "gas" },
+  { id: "oh-elec", label: "Electricity", monthlyAmount: 0, kind: "electricity" },
+  { id: "oh-water", label: "Water", monthlyAmount: 0, kind: "water" },
+  { id: "oh-other", label: "Misc / packaging", monthlyAmount: 0, kind: "other" },
 ];
 
 export const seedCostTargets: CostTargetsConfig = {
-  monthlySalesTarget: 450000,
-  monthlyUnitVolume: 9000,
+  monthlySalesTarget: 0,
+  monthlyUnitVolume: 0,
   monthLabel: "Nov 2026",
-  mtdSalesSeed: 312000,
+  mtdSalesSeed: 0,
   shopName: "Garden Restaurant · Kathmandu",
 };
 
@@ -1894,16 +1653,7 @@ export function paySplit(
 }
 
 function buildSeedDayClose(): DayClose {
-  const menu = withSeedRecipes(structuredClone(seedMenuItems));
-  const split = paySplit(seedOrders, menu, defaultSettings);
-  return {
-    date: OPS_TODAY,
-    cash: +split.cash.toFixed(2),
-    card: +split.card.toFixed(2),
-    upi: +split.upi.toFixed(2),
-    expenses: todayKharcha(seedExpenses, OPS_TODAY),
-    closed: false,
-  };
+  return freshDayClose(OPS_TODAY);
 }
 
 /** Matches VAT-aware paySplit of seed paid/served orders. */

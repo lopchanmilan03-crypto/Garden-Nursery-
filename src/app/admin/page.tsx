@@ -204,6 +204,17 @@ function AdminInner() {
                 value={`${formatNpr(metrics.profit)} · ${metrics.marginPct}%`}
               />
             </div>
+            <button
+              type="button"
+              onClick={() => setTab("more")}
+              className="w-full rounded-2xl bg-[var(--garden-fog)] px-4 py-3 text-left text-xs text-[var(--garden-ink)]/65"
+            >
+              Fresh start · open{" "}
+              <span className="font-semibold text-[var(--garden-deep)]">
+                More → Reset demo data
+              </span>{" "}
+              to wipe this device to zero
+            </button>
             <div className="grid grid-cols-2 gap-2">
               <Quick
                 label="Payables"
@@ -1060,13 +1071,34 @@ function AdminInner() {
                 ))}
               </ul>
             </div>
-            <button
-              type="button"
-              onClick={resetDemo}
-              className="flex min-h-14 w-full items-center justify-center rounded-2xl border border-[var(--garden-leaf)]/20 text-sm font-semibold text-[var(--garden-deep)]"
-            >
-              Reset demo data
-            </button>
+            <div className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
+              <p className="font-semibold text-[var(--garden-deep)]">
+                Reset demo data
+              </p>
+              <p className="mt-1 text-xs text-[var(--garden-ink)]/50">
+                Clears this phone’s saved ops (sales, bills, stock qty, expenses,
+                day history, payables) back to zero. Keeps menu &amp; pack
+                definitions. Uses localStorage key{" "}
+                <span className="font-mono">garden-restaurant-ops-v10</span>.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    typeof window !== "undefined" &&
+                    window.confirm(
+                      "Reset all sales, bills, stock, expenses, and day history to zero on this device?",
+                    )
+                  ) {
+                    resetDemo();
+                    setTab("dash");
+                  }
+                }}
+                className="mt-3 flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-deep)] text-sm font-semibold text-white"
+              >
+                Reset to zero
+              </button>
+            </div>
           </>
         )}
       </div>

@@ -68,7 +68,13 @@ import {
   type Vendor,
 } from "@/lib/demo-data";
 
-const STORAGE_KEY = "garden-restaurant-ops-v9";
+/** Bump when seed baseline changes so browsers pick up a fresh zero start. */
+const STORAGE_KEY = "garden-restaurant-ops-v10";
+const LEGACY_STORAGE_KEYS = [
+  "garden-restaurant-ops-v9",
+  "garden-restaurant-ops-v8",
+  "garden-restaurant-ops-v7",
+];
 
 type PlaceOrderInput = {
   table: string | null;
@@ -257,6 +263,9 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // Hydrate once from localStorage (client-only; avoid SSR mismatch).
     try {
+      for (const key of LEGACY_STORAGE_KEYS) {
+        localStorage.removeItem(key);
+      }
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional one-shot hydrate
@@ -1165,8 +1174,16 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   const resetDemo = useCallback(() => {
     const session = state.session;
     const next = { ...createSeedState(), session };
+    try {
+      for (const key of LEGACY_STORAGE_KEYS) {
+        localStorage.removeItem(key);
+      }
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore quota / private mode */
+    }
     setState(next);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   }, [state.session]);
 
   const payableTotal = useCallback(
