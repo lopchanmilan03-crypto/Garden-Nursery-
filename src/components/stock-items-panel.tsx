@@ -83,22 +83,28 @@ export function StockItemsPanel() {
             aria-label="Stock item name"
           />
           <div className="grid grid-cols-2 gap-2">
-            <input
-              className={fieldClass}
-              inputMode="decimal"
-              placeholder="Qty"
-              value={qty}
-              onChange={(e) => setQty(e.target.value)}
-              aria-label="Starting quantity"
-            />
-            <input
-              className={fieldClass}
-              inputMode="decimal"
-              placeholder="Low at"
-              value={lowAt}
-              onChange={(e) => setLowAt(e.target.value)}
-              aria-label="Low stock threshold"
-            />
+            <label className="block text-[11px] text-[var(--garden-ink)]/50">
+              Qty
+              <input
+                className={cn(fieldClass, "mt-1")}
+                inputMode="decimal"
+                placeholder="0"
+                value={qty}
+                onChange={(e) => setQty(e.target.value)}
+                aria-label="Starting quantity"
+              />
+            </label>
+            <label className="block text-[11px] text-[var(--garden-ink)]/50">
+              Low at
+              <input
+                className={cn(fieldClass, "mt-1")}
+                inputMode="decimal"
+                placeholder="1"
+                value={lowAt}
+                onChange={(e) => setLowAt(e.target.value)}
+                aria-label="Low stock threshold"
+              />
+            </label>
           </div>
           <div className="flex flex-wrap gap-1.5">
             {UNITS.map((u) => (
