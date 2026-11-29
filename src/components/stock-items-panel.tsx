@@ -7,7 +7,7 @@ import { useOps } from "@/lib/ops-store";
 import { SoftNumberInput } from "@/components/soft-number-input";
 import { cn } from "@/lib/utils";
 
-const UNITS = ["kg", "L", "pack", "bunch", "pcs"] as const;
+const UNITS = ["kg", "L", "pack", "bunch", "pcs", "bottle", "box", "bag"] as const;
 const CATEGORIES = [
   "Dry",
   "Fresh",

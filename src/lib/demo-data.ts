@@ -1,6 +1,14 @@
 export type Role = "owner" | "waiter" | "kitchen" | "cashier";
 
-export type MenuCategory = "mains" | "sides" | "drinks" | "sweets";
+export type MenuCategory =
+  | "mains"
+  | "sides"
+  | "drinks"
+  | "coffee"
+  | "coffee-alt"
+  | "milkshake"
+  | "iced-tea"
+  | "sweets";
 
 export type RecipeLine = {
   skuId: string;
@@ -319,11 +327,18 @@ export const roles: { id: Role; label: string; hint: string }[] = [
 export const menuCategories: { id: MenuCategory; label: string }[] = [
   { id: "mains", label: "Plates" },
   { id: "sides", label: "Garden" },
-  { id: "drinks", label: "Coffee & chiya" },
+  { id: "coffee", label: "Coffee" },
+  { id: "coffee-alt", label: "Alternatives" },
+  { id: "milkshake", label: "Milkshake" },
+  { id: "iced-tea", label: "Iced Tea" },
+  { id: "drinks", label: "Filter & chiya" },
   { id: "sweets", label: "Something sweet" },
 ];
 
-/** Limited mindful menu — coffee, light plates, a little sweet. */
+/**
+ * Cafe menu — plates + full coffee / alternatives / milkshake / iced tea board.
+ * Drink costs ≈ recipe COGS from shared ingredient packs (Kathmandu cafe packs).
+ */
 export const seedMenuItems: MenuItem[] = [
   {
     id: "filter-coffee",
@@ -349,16 +364,354 @@ export const seedMenuItems: MenuItem[] = [
     image:
       "https://images.unsplash.com/photo-1571934811356-5cc061b6821f?auto=format&fit=crop&w=900&q=80",
   },
+  // ——— I. Coffee Menu ———
+  {
+    id: "espresso",
+    name: "Espresso",
+    description: "Single ristretto-style shot · ~18 g beans.",
+    price: 140,
+    cost: 33,
+    category: "coffee",
+    popular: true,
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1510590337019-5ef8d3d32116?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "doppio",
+    name: "Doppio",
+    description: "Double espresso · two shots.",
+    price: 210,
+    cost: 66,
+    category: "coffee",
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1510590337019-5ef8d3d32116?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "americano-single",
+    name: "Americano Single Shot",
+    description: "One espresso stretched with hot water.",
+    price: 185,
+    cost: 33,
+    category: "coffee",
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1551030173-122aabc03332?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "americano-double",
+    name: "Americano Double Shot",
+    description: "Doppio + hot water.",
+    price: 225,
+    cost: 66,
+    category: "coffee",
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1551030173-122aabc03332?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "cafe-latte",
+    name: "Cafe Latte",
+    description: "Espresso with steamed milk · cafe classic.",
+    price: 230,
+    cost: 53,
+    category: "coffee",
+    popular: true,
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1561882468-9110e03e0f78?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "cappuccino",
+    name: "Cappuccino",
+    description: "Espresso, steamed milk, thick foam.",
+    price: 215,
+    cost: 48,
+    category: "coffee",
+    popular: true,
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1572442388796-11668a67e53d?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "cafe-mocha",
+    name: "Cafe Mocha",
+    description: "Espresso, chocolate syrup, steamed milk.",
+    price: 395,
+    cost: 68,
+    category: "coffee",
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1578314675249-a69d8c8f96b0?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "mochaccino",
+    name: "Mochaccino",
+    description: "Cappuccino build with chocolate syrup.",
+    price: 260,
+    cost: 63,
+    category: "coffee",
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1578314675249-a69d8c8f96b0?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "ice-mocha",
+    name: "Ice Mocha",
+    description: "Espresso, chocolate, cold milk, ice.",
+    price: 455,
+    cost: 73,
+    category: "coffee",
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1461023058943-07fcbe16d735?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "ice-latte",
+    name: "Ice Latte",
+    description: "Espresso over cold milk and ice.",
+    price: 380,
+    cost: 58,
+    category: "coffee",
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1517701604599-bb29b565090c?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "iced-americano",
+    name: "Iced Americano",
+    description: "Espresso, cold water, ice.",
+    price: 275,
+    cost: 36,
+    category: "coffee",
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1517701604599-bb29b565090c?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "ice-cappuccino",
+    name: "Ice Cappuccino",
+    description: "Espresso, cold milk foam, ice.",
+    price: 380,
+    cost: 53,
+    category: "coffee",
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1461023058943-07fcbe16d735?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "iced-caramel-mocha",
+    name: "Iced Caramel Mocha",
+    description: "Espresso, chocolate, caramel, milk, ice.",
+    price: 395,
+    cost: 90,
+    category: "coffee",
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1572490122747-3968b75cc699?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "caramel-frappe",
+    name: "Caramel Frappe",
+    description: "Blended espresso, milk, caramel, ice cream.",
+    price: 390,
+    cost: 115,
+    category: "coffee",
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1572490122747-3968b75cc699?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "mocha-frappe",
+    name: "Mocha Frappe",
+    description: "Blended espresso, chocolate, milk, ice cream.",
+    price: 460,
+    cost: 113,
+    category: "coffee",
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1572490122747-3968b75cc699?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "orea-frappe",
+    name: "Orea Frappe",
+    description:
+      "Board spelling · Oreo cookie frappe — espresso, milk, crushed Oreo, ice cream.",
+    price: 380,
+    cost: 123,
+    category: "coffee",
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1572490122747-3968b75cc699?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "espresso-affogato",
+    name: "Espresso Affogato",
+    description: "Hot espresso poured over vanilla ice cream.",
+    price: 245,
+    cost: 78,
+    category: "coffee",
+    stockSkuId: "sku-coffee",
+    image:
+      "https://images.unsplash.com/photo-1594631252845-29fc4cc8cde9?auto=format&fit=crop&w=900&q=80",
+  },
+  // ——— II. Coffee Alternatives ———
+  {
+    id: "classic-mojito",
+    name: "Classic Mojito",
+    description: "Mint, lemon, sugar, soda — virgin cafe build.",
+    price: 335,
+    cost: 45,
+    category: "coffee-alt",
+    stockSkuId: "sku-mint",
+    image:
+      "https://images.unsplash.com/photo-1551538827-9c037cb4f32a?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "hot-chocolate",
+    name: "Hot Chocolate",
+    description: "Steamed milk with cocoa.",
+    price: 280,
+    cost: 40,
+    category: "coffee-alt",
+    stockSkuId: "sku-cocoa",
+    image:
+      "https://images.unsplash.com/photo-1542990253-0d0f5be5f0ed?auto=format&fit=crop&w=900&q=80",
+  },
   {
     id: "lemonade",
-    name: "Mint Lemonade",
-    description: "Fresh lemon, patio mint, a touch of Himalayan salt.",
-    price: 160,
-    cost: 35,
-    category: "drinks",
+    name: "Mint lemonade",
+    description: "Fresh lemon, patio mint, sugar — board price.",
+    price: 215,
+    cost: 28,
+    category: "coffee-alt",
     stockSkuId: "sku-lemon",
     image:
       "https://images.unsplash.com/photo-1621263764928-df1444c5e859?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "hot-lemon-honey",
+    name: "Hot Lemon Honey",
+    description: "Hot water, lemon, honey.",
+    price: 210,
+    cost: 25,
+    category: "coffee-alt",
+    stockSkuId: "sku-honey",
+    image:
+      "https://images.unsplash.com/photo-1576092768241-dec231879fc3?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "strawberry-smoothie",
+    name: "Strawberry Smoothie",
+    description: "Strawberry puree, yogurt, milk, ice.",
+    price: 420,
+    cost: 95,
+    category: "coffee-alt",
+    stockSkuId: "sku-strawberry",
+    image:
+      "https://images.unsplash.com/photo-1553530666-ba11ea7b8861?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "mango-smoothie",
+    name: "Mango Smoothie",
+    description: "Mango puree, yogurt, milk, ice.",
+    price: 420,
+    cost: 85,
+    category: "coffee-alt",
+    stockSkuId: "sku-mango",
+    image:
+      "https://images.unsplash.com/photo-1623065422902-30a2d94befe1?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "blueberry-smoothie",
+    name: "Blueberry Smoothie",
+    description: "Blueberry puree, yogurt, milk, ice.",
+    price: 485,
+    cost: 120,
+    category: "coffee-alt",
+    stockSkuId: "sku-blueberry",
+    image:
+      "https://images.unsplash.com/photo-1553530666-ba11ea7b8861?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "green-tea",
+    name: "Green Tea",
+    description: "One green tea bag, hot water.",
+    price: 170,
+    cost: 14,
+    category: "coffee-alt",
+    stockSkuId: "sku-green-tea",
+    image:
+      "https://images.unsplash.com/photo-1564890369478-c89ca6d9cde9?auto=format&fit=crop&w=900&q=80",
+  },
+  // ——— III. Milkshake ———
+  {
+    id: "milkshake-chocolate",
+    name: "Chocolate",
+    description: "Milkshake · milk, vanilla ice cream, chocolate syrup.",
+    price: 315,
+    cost: 80,
+    category: "milkshake",
+    stockSkuId: "sku-ice-cream",
+    image:
+      "https://images.unsplash.com/photo-1572490122747-3968b75cc699?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "milkshake-vanilla",
+    name: "Vanilla",
+    description: "Milkshake · milk and vanilla ice cream, blended.",
+    price: 315,
+    cost: 65,
+    category: "milkshake",
+    stockSkuId: "sku-ice-cream",
+    image:
+      "https://images.unsplash.com/photo-1579954115545-a95591f28bfc?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "milkshake-strawberry",
+    name: "Strawberry",
+    description: "Milkshake · milk, ice cream, strawberry puree.",
+    price: 315,
+    cost: 90,
+    category: "milkshake",
+    stockSkuId: "sku-ice-cream",
+    image:
+      "https://images.unsplash.com/photo-1579954115545-a95591f28bfc?auto=format&fit=crop&w=900&q=80",
+  },
+  // ——— IV. Iced Tea ———
+  {
+    id: "iced-tea-peach",
+    name: "Peach",
+    description: "Iced tea · brewed tea, peach syrup, ice.",
+    price: 315,
+    cost: 28,
+    category: "iced-tea",
+    stockSkuId: "sku-tea",
+    image:
+      "https://images.unsplash.com/photo-1556679343-c7306c1976bc?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "iced-tea-apple",
+    name: "Apple",
+    description: "Iced tea · brewed tea, apple syrup, ice.",
+    price: 315,
+    cost: 28,
+    category: "iced-tea",
+    stockSkuId: "sku-tea",
+    image:
+      "https://images.unsplash.com/photo-1556679343-c7306c1976bc?auto=format&fit=crop&w=900&q=80",
+  },
+  {
+    id: "iced-tea-lemon",
+    name: "Lemon",
+    description: "Iced tea · brewed tea, lemon, sugar, ice.",
+    price: 315,
+    cost: 22,
+    category: "iced-tea",
+    stockSkuId: "sku-tea",
+    image:
+      "https://images.unsplash.com/photo-1556679343-c7306c1976bc?auto=format&fit=crop&w=900&q=80",
   },
   {
     id: "salad",
@@ -477,13 +830,29 @@ export const seedStock: StockItem[] = [
   { id: "sku-flour", name: "Atta / flour", unit: "kg", qty: 0, lowAt: 5, category: "Dry" },
   { id: "sku-greens", name: "Garden greens", unit: "bunch", qty: 0, lowAt: 6, category: "Fresh" },
   { id: "sku-potato", name: "Potato", unit: "kg", qty: 0, lowAt: 8, category: "Fresh" },
-  { id: "sku-tea", name: "Chiya leaves", unit: "kg", qty: 0, lowAt: 1, category: "Beverage" },
+  { id: "sku-tea", name: "Chiya / black tea", unit: "kg", qty: 0, lowAt: 1, category: "Beverage" },
   { id: "sku-coffee", name: "Nepali beans", unit: "kg", qty: 0, lowAt: 1.5, category: "Beverage" },
   { id: "sku-lemon", name: "Lemon", unit: "kg", qty: 0, lowAt: 2, category: "Fresh" },
   { id: "sku-yogurt", name: "Yogurt", unit: "L", qty: 0, lowAt: 4, category: "Dairy" },
   { id: "sku-milk", name: "Milk", unit: "L", qty: 0, lowAt: 4, category: "Dairy" },
   { id: "sku-rice", name: "Rice (sel)", unit: "kg", qty: 0, lowAt: 5, category: "Dry" },
   { id: "sku-cocoa", name: "Cocoa powder", unit: "kg", qty: 0, lowAt: 1, category: "Baking" },
+  // Shared drink SKUs (kitchen deduct via Cost packs)
+  { id: "sku-choc-syrup", name: "Chocolate syrup", unit: "bottle", qty: 0, lowAt: 2, category: "Beverage" },
+  { id: "sku-caramel", name: "Caramel syrup", unit: "bottle", qty: 0, lowAt: 2, category: "Beverage" },
+  { id: "sku-ice-cream", name: "Vanilla ice cream", unit: "L", qty: 0, lowAt: 3, category: "Dairy" },
+  { id: "sku-oreo", name: "Oreo cookies", unit: "pack", qty: 0, lowAt: 3, category: "Dry" },
+  { id: "sku-mint", name: "Fresh mint", unit: "bunch", qty: 0, lowAt: 4, category: "Fresh" },
+  { id: "sku-honey", name: "Honey", unit: "kg", qty: 0, lowAt: 1, category: "Dry" },
+  { id: "sku-sugar", name: "Sugar", unit: "kg", qty: 0, lowAt: 3, category: "Dry" },
+  { id: "sku-soda", name: "Soda water", unit: "bottle", qty: 0, lowAt: 6, category: "Beverage" },
+  { id: "sku-strawberry", name: "Strawberry puree", unit: "kg", qty: 0, lowAt: 2, category: "Fresh" },
+  { id: "sku-mango", name: "Mango puree", unit: "kg", qty: 0, lowAt: 2, category: "Fresh" },
+  { id: "sku-blueberry", name: "Blueberry puree", unit: "kg", qty: 0, lowAt: 1, category: "Fresh" },
+  { id: "sku-green-tea", name: "Green tea bags", unit: "box", qty: 0, lowAt: 2, category: "Beverage" },
+  { id: "sku-peach-syrup", name: "Peach syrup", unit: "bottle", qty: 0, lowAt: 2, category: "Beverage" },
+  { id: "sku-apple-syrup", name: "Apple syrup", unit: "bottle", qty: 0, lowAt: 2, category: "Beverage" },
+  { id: "sku-ice", name: "Ice", unit: "bag", qty: 0, lowAt: 4, category: "Beverage" },
 ];
 
 export const seedExpenseCategories: ExpenseCategory[] = [
@@ -852,7 +1221,10 @@ export function freshDayClose(date: string): DayClose {
   };
 }
 
-/** Tea example: milk NPR 100/packet → ~10 cups. */
+/**
+ * Shared cafe packs — Kathmandu-typical pack sizes / NPR.
+ * Espresso: ~18 g/shot → ~55 shots/kg. Milk packet ≈ 10 chiya cups or latte milk serves.
+ */
 export const seedIngredientPacks: IngredientPack[] = [
   {
     id: "pack-milk",
@@ -865,7 +1237,7 @@ export const seedIngredientPacks: IngredientPack[] = [
   },
   {
     id: "pack-tea",
-    name: "Chiya leaves",
+    name: "Chiya / black tea",
     packCost: 450,
     packLabel: "kg",
     yieldQty: 180,
@@ -874,11 +1246,20 @@ export const seedIngredientPacks: IngredientPack[] = [
   },
   {
     id: "pack-coffee",
-    name: "Nepali beans",
+    name: "Nepali beans (filter)",
     packCost: 1800,
     packLabel: "kg",
     yieldQty: 60,
     yieldLabel: "cup",
+    stockSkuId: "sku-coffee",
+  },
+  {
+    id: "pack-espresso",
+    name: "Espresso beans",
+    packCost: 1800,
+    packLabel: "kg",
+    yieldQty: 55,
+    yieldLabel: "shot",
     stockSkuId: "sku-coffee",
   },
   {
@@ -927,13 +1308,166 @@ export const seedIngredientPacks: IngredientPack[] = [
     stockSkuId: "sku-cocoa",
   },
   {
+    id: "pack-cocoa-drink",
+    name: "Cocoa (drinks)",
+    packCost: 800,
+    packLabel: "kg",
+    yieldQty: 40,
+    yieldLabel: "serve",
+    stockSkuId: "sku-cocoa",
+  },
+  {
     id: "pack-lemon",
-    name: "Lemon + mint",
+    name: "Lemon",
     packCost: 120,
     packLabel: "kg",
     yieldQty: 20,
     yieldLabel: "glass",
     stockSkuId: "sku-lemon",
+  },
+  {
+    id: "pack-choc-syrup",
+    name: "Chocolate syrup",
+    packCost: 450,
+    packLabel: "bottle",
+    yieldQty: 30,
+    yieldLabel: "pump",
+    stockSkuId: "sku-choc-syrup",
+  },
+  {
+    id: "pack-caramel",
+    name: "Caramel syrup",
+    packCost: 500,
+    packLabel: "bottle",
+    yieldQty: 30,
+    yieldLabel: "pump",
+    stockSkuId: "sku-caramel",
+  },
+  {
+    id: "pack-ice-cream",
+    name: "Vanilla ice cream",
+    packCost: 450,
+    packLabel: "tub L",
+    yieldQty: 10,
+    yieldLabel: "scoop",
+    stockSkuId: "sku-ice-cream",
+  },
+  {
+    id: "pack-oreo",
+    name: "Oreo cookies",
+    packCost: 200,
+    packLabel: "pack",
+    yieldQty: 8,
+    yieldLabel: "serve",
+    stockSkuId: "sku-oreo",
+  },
+  {
+    id: "pack-mint",
+    name: "Fresh mint",
+    packCost: 40,
+    packLabel: "bunch",
+    yieldQty: 15,
+    yieldLabel: "serve",
+    stockSkuId: "sku-mint",
+  },
+  {
+    id: "pack-honey",
+    name: "Honey",
+    packCost: 600,
+    packLabel: "kg",
+    yieldQty: 40,
+    yieldLabel: "spoon",
+    stockSkuId: "sku-honey",
+  },
+  {
+    id: "pack-sugar",
+    name: "Sugar",
+    packCost: 150,
+    packLabel: "kg",
+    yieldQty: 100,
+    yieldLabel: "tsp",
+    stockSkuId: "sku-sugar",
+  },
+  {
+    id: "pack-soda",
+    name: "Soda water",
+    packCost: 60,
+    packLabel: "bottle",
+    yieldQty: 3,
+    yieldLabel: "glass",
+    stockSkuId: "sku-soda",
+  },
+  {
+    id: "pack-strawberry",
+    name: "Strawberry puree",
+    packCost: 350,
+    packLabel: "kg",
+    yieldQty: 12,
+    yieldLabel: "serve",
+    stockSkuId: "sku-strawberry",
+  },
+  {
+    id: "pack-mango",
+    name: "Mango puree",
+    packCost: 280,
+    packLabel: "kg",
+    yieldQty: 12,
+    yieldLabel: "serve",
+    stockSkuId: "sku-mango",
+  },
+  {
+    id: "pack-blueberry",
+    name: "Blueberry puree",
+    packCost: 900,
+    packLabel: "kg",
+    yieldQty: 10,
+    yieldLabel: "serve",
+    stockSkuId: "sku-blueberry",
+  },
+  {
+    id: "pack-yogurt",
+    name: "Yogurt",
+    packCost: 180,
+    packLabel: "L",
+    yieldQty: 8,
+    yieldLabel: "cup",
+    stockSkuId: "sku-yogurt",
+  },
+  {
+    id: "pack-green-tea",
+    name: "Green tea bags",
+    packCost: 350,
+    packLabel: "box 25",
+    yieldQty: 25,
+    yieldLabel: "bag",
+    stockSkuId: "sku-green-tea",
+  },
+  {
+    id: "pack-peach-syrup",
+    name: "Peach syrup",
+    packCost: 400,
+    packLabel: "bottle",
+    yieldQty: 25,
+    yieldLabel: "pump",
+    stockSkuId: "sku-peach-syrup",
+  },
+  {
+    id: "pack-apple-syrup",
+    name: "Apple syrup",
+    packCost: 400,
+    packLabel: "bottle",
+    yieldQty: 25,
+    yieldLabel: "pump",
+    stockSkuId: "sku-apple-syrup",
+  },
+  {
+    id: "pack-ice",
+    name: "Ice",
+    packCost: 50,
+    packLabel: "bag",
+    yieldQty: 40,
+    yieldLabel: "glass",
+    stockSkuId: "sku-ice",
   },
 ];
 
@@ -971,9 +1505,252 @@ export const seedDishCostRecipes: DishCostRecipe[] = [
     menuItemId: "brownie",
     ingredients: [{ packId: "pack-cocoa", unitsPerDish: 1 }],
   },
+  // Coffee — standard barista builds (shots / milk / syrups)
+  {
+    menuItemId: "espresso",
+    note: "~18 g beans ≈ 1 shot from espresso pack",
+    ingredients: [{ packId: "pack-espresso", unitsPerDish: 1 }],
+  },
+  {
+    menuItemId: "doppio",
+    ingredients: [{ packId: "pack-espresso", unitsPerDish: 2 }],
+  },
+  {
+    menuItemId: "americano-single",
+    ingredients: [{ packId: "pack-espresso", unitsPerDish: 1 }],
+  },
+  {
+    menuItemId: "americano-double",
+    ingredients: [{ packId: "pack-espresso", unitsPerDish: 2 }],
+  },
+  {
+    menuItemId: "cafe-latte",
+    ingredients: [
+      { packId: "pack-espresso", unitsPerDish: 1 },
+      { packId: "pack-milk", unitsPerDish: 2 },
+    ],
+  },
+  {
+    menuItemId: "cappuccino",
+    ingredients: [
+      { packId: "pack-espresso", unitsPerDish: 1 },
+      { packId: "pack-milk", unitsPerDish: 1.5 },
+    ],
+  },
+  {
+    menuItemId: "cafe-mocha",
+    ingredients: [
+      { packId: "pack-espresso", unitsPerDish: 1 },
+      { packId: "pack-milk", unitsPerDish: 2 },
+      { packId: "pack-choc-syrup", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "mochaccino",
+    ingredients: [
+      { packId: "pack-espresso", unitsPerDish: 1 },
+      { packId: "pack-milk", unitsPerDish: 1.5 },
+      { packId: "pack-choc-syrup", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "ice-mocha",
+    ingredients: [
+      { packId: "pack-espresso", unitsPerDish: 1 },
+      { packId: "pack-milk", unitsPerDish: 2 },
+      { packId: "pack-choc-syrup", unitsPerDish: 1 },
+      { packId: "pack-ice", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "ice-latte",
+    ingredients: [
+      { packId: "pack-espresso", unitsPerDish: 1 },
+      { packId: "pack-milk", unitsPerDish: 2 },
+      { packId: "pack-ice", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "iced-americano",
+    ingredients: [
+      { packId: "pack-espresso", unitsPerDish: 1 },
+      { packId: "pack-ice", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "ice-cappuccino",
+    ingredients: [
+      { packId: "pack-espresso", unitsPerDish: 1 },
+      { packId: "pack-milk", unitsPerDish: 1.5 },
+      { packId: "pack-ice", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "iced-caramel-mocha",
+    ingredients: [
+      { packId: "pack-espresso", unitsPerDish: 1 },
+      { packId: "pack-milk", unitsPerDish: 2 },
+      { packId: "pack-choc-syrup", unitsPerDish: 1 },
+      { packId: "pack-caramel", unitsPerDish: 1 },
+      { packId: "pack-ice", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "caramel-frappe",
+    ingredients: [
+      { packId: "pack-espresso", unitsPerDish: 1 },
+      { packId: "pack-milk", unitsPerDish: 1.5 },
+      { packId: "pack-caramel", unitsPerDish: 1.5 },
+      { packId: "pack-ice-cream", unitsPerDish: 1 },
+      { packId: "pack-ice", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "mocha-frappe",
+    ingredients: [
+      { packId: "pack-espresso", unitsPerDish: 1 },
+      { packId: "pack-milk", unitsPerDish: 1.5 },
+      { packId: "pack-choc-syrup", unitsPerDish: 1.5 },
+      { packId: "pack-ice-cream", unitsPerDish: 1 },
+      { packId: "pack-ice", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "orea-frappe",
+    note: "Board label “Orea Frappe” · Oreo cookie frappe recipe",
+    ingredients: [
+      { packId: "pack-espresso", unitsPerDish: 1 },
+      { packId: "pack-milk", unitsPerDish: 1.5 },
+      { packId: "pack-oreo", unitsPerDish: 1 },
+      { packId: "pack-ice-cream", unitsPerDish: 1 },
+      { packId: "pack-ice", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "espresso-affogato",
+    ingredients: [
+      { packId: "pack-espresso", unitsPerDish: 1 },
+      { packId: "pack-ice-cream", unitsPerDish: 1 },
+    ],
+  },
+  // Coffee alternatives
+  {
+    menuItemId: "classic-mojito",
+    ingredients: [
+      { packId: "pack-mint", unitsPerDish: 1 },
+      { packId: "pack-lemon", unitsPerDish: 1 },
+      { packId: "pack-sugar", unitsPerDish: 2 },
+      { packId: "pack-soda", unitsPerDish: 1 },
+      { packId: "pack-ice", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "hot-chocolate",
+    ingredients: [
+      { packId: "pack-milk", unitsPerDish: 2 },
+      { packId: "pack-cocoa-drink", unitsPerDish: 1 },
+      { packId: "pack-sugar", unitsPerDish: 1 },
+    ],
+  },
   {
     menuItemId: "lemonade",
-    ingredients: [{ packId: "pack-lemon", unitsPerDish: 1 }],
+    note: "Mint lemonade — lemon + mint + sugar",
+    ingredients: [
+      { packId: "pack-lemon", unitsPerDish: 1 },
+      { packId: "pack-mint", unitsPerDish: 1 },
+      { packId: "pack-sugar", unitsPerDish: 2 },
+      { packId: "pack-ice", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "hot-lemon-honey",
+    ingredients: [
+      { packId: "pack-lemon", unitsPerDish: 1 },
+      { packId: "pack-honey", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "strawberry-smoothie",
+    ingredients: [
+      { packId: "pack-strawberry", unitsPerDish: 1 },
+      { packId: "pack-yogurt", unitsPerDish: 1 },
+      { packId: "pack-milk", unitsPerDish: 1 },
+      { packId: "pack-ice", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "mango-smoothie",
+    ingredients: [
+      { packId: "pack-mango", unitsPerDish: 1 },
+      { packId: "pack-yogurt", unitsPerDish: 1 },
+      { packId: "pack-milk", unitsPerDish: 1 },
+      { packId: "pack-ice", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "blueberry-smoothie",
+    ingredients: [
+      { packId: "pack-blueberry", unitsPerDish: 1 },
+      { packId: "pack-yogurt", unitsPerDish: 1 },
+      { packId: "pack-milk", unitsPerDish: 1 },
+      { packId: "pack-ice", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "green-tea",
+    ingredients: [{ packId: "pack-green-tea", unitsPerDish: 1 }],
+  },
+  // Milkshakes
+  {
+    menuItemId: "milkshake-chocolate",
+    ingredients: [
+      { packId: "pack-milk", unitsPerDish: 1.5 },
+      { packId: "pack-ice-cream", unitsPerDish: 1 },
+      { packId: "pack-choc-syrup", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "milkshake-vanilla",
+    ingredients: [
+      { packId: "pack-milk", unitsPerDish: 1.5 },
+      { packId: "pack-ice-cream", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "milkshake-strawberry",
+    ingredients: [
+      { packId: "pack-milk", unitsPerDish: 1.5 },
+      { packId: "pack-ice-cream", unitsPerDish: 1 },
+      { packId: "pack-strawberry", unitsPerDish: 0.75 },
+    ],
+  },
+  // Iced tea
+  {
+    menuItemId: "iced-tea-peach",
+    ingredients: [
+      { packId: "pack-tea", unitsPerDish: 1 },
+      { packId: "pack-peach-syrup", unitsPerDish: 1 },
+      { packId: "pack-ice", unitsPerDish: 1 },
+      { packId: "pack-sugar", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "iced-tea-apple",
+    ingredients: [
+      { packId: "pack-tea", unitsPerDish: 1 },
+      { packId: "pack-apple-syrup", unitsPerDish: 1 },
+      { packId: "pack-ice", unitsPerDish: 1 },
+      { packId: "pack-sugar", unitsPerDish: 1 },
+    ],
+  },
+  {
+    menuItemId: "iced-tea-lemon",
+    ingredients: [
+      { packId: "pack-tea", unitsPerDish: 1 },
+      { packId: "pack-lemon", unitsPerDish: 0.75 },
+      { packId: "pack-ice", unitsPerDish: 1 },
+      { packId: "pack-sugar", unitsPerDish: 2 },
+    ],
   },
 ];
 

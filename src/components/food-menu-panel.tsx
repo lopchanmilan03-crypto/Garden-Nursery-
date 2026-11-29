@@ -8,7 +8,11 @@ import { cn, formatNpr } from "@/lib/utils";
 const CATEGORIES: { id: MenuCategory; label: string }[] = [
   { id: "mains", label: "Mains" },
   { id: "sides", label: "Sides" },
-  { id: "drinks", label: "Drinks" },
+  { id: "coffee", label: "Coffee" },
+  { id: "coffee-alt", label: "Alternatives" },
+  { id: "milkshake", label: "Milkshake" },
+  { id: "iced-tea", label: "Iced Tea" },
+  { id: "drinks", label: "Filter & chiya" },
   { id: "sweets", label: "Sweets" },
 ];
 

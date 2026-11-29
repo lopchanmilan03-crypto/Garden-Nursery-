@@ -71,8 +71,9 @@ import {
 } from "@/lib/demo-data";
 
 /** Bump when seed baseline changes so browsers pick up a fresh zero start. */
-const STORAGE_KEY = "garden-restaurant-ops-v11";
+const STORAGE_KEY = "garden-restaurant-ops-v12";
 const LEGACY_STORAGE_KEYS = [
+  "garden-restaurant-ops-v11",
   "garden-restaurant-ops-v10",
   "garden-restaurant-ops-v9",
   "garden-restaurant-ops-v8",
@@ -196,26 +197,123 @@ function scheduledStartFor(member: StaffMember | undefined): string {
   return `${String(hour).padStart(2, "0")}:00`;
 }
 
+/** Drink-board menu categories — board price / recipe stay seed-authoritative. */
+function isBoardDrinkCategory(category: MenuItem["category"]): boolean {
+  return (
+    category === "coffee" ||
+    category === "coffee-alt" ||
+    category === "milkshake" ||
+    category === "iced-tea"
+  );
+}
+
+/**
+ * SKUs introduced with the drink-board release. Safe to auto-append on soft
+ * refresh; never revive older SKUs the Owner may have deleted (sku-coffee, …).
+ */
+const DRINK_RELEASE_SKU_IDS = new Set([
+  "sku-choc-syrup",
+  "sku-caramel",
+  "sku-ice-cream",
+  "sku-oreo",
+  "sku-mint",
+  "sku-honey",
+  "sku-sugar",
+  "sku-soda",
+  "sku-strawberry",
+  "sku-mango",
+  "sku-blueberry",
+  "sku-green-tea",
+  "sku-peach-syrup",
+  "sku-apple-syrup",
+  "sku-ice",
+]);
+
+/** Append seed rows missing from saved state (new drinks / packs / SKUs). */
+function mergeMissingSeedMenu(saved: MenuItem[], seed: MenuItem[]): MenuItem[] {
+  const have = new Set(saved.map((m) => m.id));
+  const extras = seed.filter((m) => !have.has(m.id));
+  if (!extras.length) return saved;
+  return [...saved, ...extras];
+}
+
+function mergeMissingSeedPacks(
+  saved: IngredientPack[],
+  seed: IngredientPack[],
+): IngredientPack[] {
+  const have = new Set(saved.map((p) => p.id));
+  const extras = seed.filter((p) => !have.has(p.id));
+  if (!extras.length) return saved;
+  return [...saved, ...extras];
+}
+
+/** Add missing seed recipes; refresh board-drink recipes from seed. */
+function mergeSeedDishRecipes(
+  saved: DishCostRecipe[],
+  seedRecipes: DishCostRecipe[],
+  menu: MenuItem[],
+): DishCostRecipe[] {
+  const boardIds = new Set(
+    menu
+      .filter(
+        (m) => isBoardDrinkCategory(m.category) || m.id === "lemonade",
+      )
+      .map((m) => m.id),
+  );
+  const byId = new Map(saved.map((r) => [r.menuItemId, r]));
+  for (const recipe of seedRecipes) {
+    if (!byId.has(recipe.menuItemId) || boardIds.has(recipe.menuItemId)) {
+      byId.set(recipe.menuItemId, recipe);
+    }
+  }
+  return [...byId.values()];
+}
+
 function mergeState(parsed: Partial<OpsState>): OpsState {
   const seed = createSeedState();
-  const menuItems = withSeedRecipes(
-    parsed.menuItems?.length ? parsed.menuItems : seed.menuItems,
+  const baseMenu = parsed.menuItems?.length ? parsed.menuItems : seed.menuItems;
+  // Soft-refresh: bring in new seed drinks / price updates for known ids
+  const syncedMenu = mergeMissingSeedMenu(baseMenu, seed.menuItems).map(
+    (item) => {
+      const fromSeed = seed.menuItems.find((s) => s.id === item.id);
+      if (!fromSeed) return item;
+      // Board prices / categories for seed drinks stay authoritative
+      if (isBoardDrinkCategory(fromSeed.category) || item.id === "lemonade") {
+        return {
+          ...item,
+          name: fromSeed.name,
+          description: fromSeed.description,
+          price: fromSeed.price,
+          cost: fromSeed.cost,
+          category: fromSeed.category,
+          stockSkuId: fromSeed.stockSkuId ?? item.stockSkuId,
+          image: item.image || fromSeed.image,
+        };
+      }
+      return item;
+    },
   );
+  const menuItems = withSeedRecipes(syncedMenu);
   const staff = (parsed.staff?.length ? parsed.staff : seed.staff).map((m) =>
     m.id === "st-owner" || m.role === "owner"
       ? { ...m, name: "Milan Lopchan" }
       : m,
   );
   let stock = parsed.stock?.length ? parsed.stock : seed.stock;
-  const rawPacks = parsed.ingredientPacks?.length
-    ? parsed.ingredientPacks
-    : seed.ingredientPacks;
+  const rawPacks = mergeMissingSeedPacks(
+    parsed.ingredientPacks?.length
+      ? parsed.ingredientPacks
+      : seed.ingredientPacks,
+    seed.ingredientPacks,
+  );
   // Match against seed+saved stock so migrate can resolve sku ids, then
-  // only append seed rows that packs actually link to (never revive deletes).
+  // only append drink-release SKUs packs link to (never revive Owner deletes).
   const linkPool = (() => {
     const byId = new Map(stock.map((row) => [row.id, row]));
     for (const row of seed.stock) {
-      if (!byId.has(row.id)) byId.set(row.id, row);
+      if (!byId.has(row.id) && DRINK_RELEASE_SKU_IDS.has(row.id)) {
+        byId.set(row.id, row);
+      }
     }
     return [...byId.values()];
   })();
@@ -227,12 +325,21 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
   const haveSku = new Set(stock.map((row) => row.id));
   for (const pack of ingredientPacks) {
     if (!pack.stockSkuId || haveSku.has(pack.stockSkuId)) continue;
+    if (!DRINK_RELEASE_SKU_IDS.has(pack.stockSkuId)) continue;
     const row = seed.stock.find((s) => s.id === pack.stockSkuId);
     if (row) {
       stock = [...stock, row];
       haveSku.add(row.id);
     }
   }
+
+  const dishCostRecipes = mergeSeedDishRecipes(
+    parsed.dishCostRecipes?.length
+      ? parsed.dishCostRecipes
+      : seed.dishCostRecipes,
+    seed.dishCostRecipes,
+    menuItems,
+  );
 
   return {
     ...seed,
@@ -244,9 +351,7 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
       ? parsed.attendance
       : seed.attendance,
     ingredientPacks,
-    dishCostRecipes: parsed.dishCostRecipes?.length
-      ? parsed.dishCostRecipes
-      : seed.dishCostRecipes,
+    dishCostRecipes,
     monthlyOverheads: parsed.monthlyOverheads?.length
       ? parsed.monthlyOverheads
       : seed.monthlyOverheads,
