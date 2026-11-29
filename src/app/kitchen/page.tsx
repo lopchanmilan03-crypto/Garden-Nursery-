@@ -89,6 +89,12 @@ function KitchenInner() {
       </header>
 
       <div className="space-y-3 px-4 pb-24 pt-4">
+        {tab === "board" && (
+          <p className="text-xs text-[var(--garden-ink)]/50">
+            Start / ready / served deducts Cost recipe packs from Stock
+          </p>
+        )}
+
         {tab === "board" &&
           (active.length === 0 ? (
             <p className="rounded-2xl bg-white px-4 py-10 text-center text-sm text-[var(--garden-ink)]/50 ring-1 ring-[var(--garden-leaf)]/10">

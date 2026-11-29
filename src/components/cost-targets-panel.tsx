@@ -41,6 +41,7 @@ export function CostTargetsPanel() {
     yieldQty: "10",
     packLabel: "pack",
     yieldLabel: "portion",
+    stockSkuId: "",
   });
   const [attachFor, setAttachFor] = useState<Record<string, string>>({});
 
@@ -79,6 +80,9 @@ export function CostTargetsPanel() {
       packLabel: newPack.packLabel.trim() || "pack",
       yieldQty: Number(newPack.yieldQty) || 1,
       yieldLabel: newPack.yieldLabel.trim() || "portion",
+      ...(newPack.stockSkuId
+        ? { stockSkuId: newPack.stockSkuId }
+        : {}),
     });
     setNewPack({
       name: "",
@@ -86,6 +90,7 @@ export function CostTargetsPanel() {
       yieldQty: "10",
       packLabel: "pack",
       yieldLabel: "portion",
+      stockSkuId: "",
     });
   }
 
@@ -271,7 +276,8 @@ export function CostTargetsPanel() {
           Ingredient packs
         </p>
         <p className="mt-1 text-xs text-[var(--garden-ink)]/50">
-          Shared list — attach packs to dishes below
+          Shared list — link each pack to Stock; kitchen deducts on
+          prepare/serve
         </p>
         <ul className="mt-3 space-y-3">
           {state.ingredientPacks.map((pack) => {
@@ -349,6 +355,26 @@ export function CostTargetsPanel() {
                     />
                   </label>
                 </div>
+                  <label className="mt-2 block text-[10px] text-[var(--garden-ink)]/45">
+                  Stock item (kitchen deduct)
+                  <select
+                    className={cn(fieldClass, "mt-1")}
+                    value={pack.stockSkuId ?? ""}
+                    onChange={(e) =>
+                      updateIngredientPack(pack.id, {
+                        stockSkuId: e.target.value,
+                      })
+                    }
+                    aria-label={`${pack.name} stock link`}
+                  >
+                    <option value="">Not linked</option>
+                    {state.stock.map((sku) => (
+                      <option key={sku.id} value={sku.id}>
+                        {sku.name} ({sku.unit})
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <p className="mt-2 text-right text-sm font-semibold tabular-nums text-[var(--garden-deep)]">
                   {formatNpr(unit)} / {pack.yieldLabel}
                 </p>
@@ -388,6 +414,21 @@ export function CostTargetsPanel() {
               }
             />
           </div>
+          <select
+            className={fieldClass}
+            value={newPack.stockSkuId}
+            onChange={(e) =>
+              setNewPack((p) => ({ ...p, stockSkuId: e.target.value }))
+            }
+            aria-label="Link new pack to stock"
+          >
+            <option value="">Stock link (optional)</option>
+            {state.stock.map((sku) => (
+              <option key={sku.id} value={sku.id}>
+                {sku.name} ({sku.unit})
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             onClick={addSharedPack}

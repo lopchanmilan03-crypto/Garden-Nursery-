@@ -481,6 +481,7 @@ export const seedStock: StockItem[] = [
   { id: "sku-coffee", name: "Nepali beans", unit: "kg", qty: 0, lowAt: 1.5, category: "Beverage" },
   { id: "sku-lemon", name: "Lemon", unit: "kg", qty: 0, lowAt: 2, category: "Fresh" },
   { id: "sku-yogurt", name: "Yogurt", unit: "L", qty: 0, lowAt: 4, category: "Dairy" },
+  { id: "sku-milk", name: "Milk", unit: "L", qty: 0, lowAt: 4, category: "Dairy" },
   { id: "sku-rice", name: "Rice (sel)", unit: "kg", qty: 0, lowAt: 5, category: "Dry" },
   { id: "sku-cocoa", name: "Cocoa powder", unit: "kg", qty: 0, lowAt: 1, category: "Baking" },
 ];
@@ -672,6 +673,8 @@ export type IngredientPack = {
   yieldLabel: string;
   /** When set, deleting that menu item removes this pack. */
   ownedByMenuItemId?: string;
+  /** Live stock SKU depleted when kitchen uses this pack via Cost recipes. */
+  stockSkuId?: string;
 };
 
 export type DishIngredientUse = {
@@ -858,6 +861,7 @@ export const seedIngredientPacks: IngredientPack[] = [
     packLabel: "packet",
     yieldQty: 10,
     yieldLabel: "cup",
+    stockSkuId: "sku-milk",
   },
   {
     id: "pack-tea",
@@ -866,6 +870,7 @@ export const seedIngredientPacks: IngredientPack[] = [
     packLabel: "kg",
     yieldQty: 180,
     yieldLabel: "cup",
+    stockSkuId: "sku-tea",
   },
   {
     id: "pack-coffee",
@@ -874,6 +879,7 @@ export const seedIngredientPacks: IngredientPack[] = [
     packLabel: "kg",
     yieldQty: 60,
     yieldLabel: "cup",
+    stockSkuId: "sku-coffee",
   },
   {
     id: "pack-dal",
@@ -882,6 +888,7 @@ export const seedIngredientPacks: IngredientPack[] = [
     packLabel: "kg",
     yieldQty: 12,
     yieldLabel: "plate",
+    stockSkuId: "sku-dal",
   },
   {
     id: "pack-rice",
@@ -890,6 +897,7 @@ export const seedIngredientPacks: IngredientPack[] = [
     packLabel: "kg",
     yieldQty: 14,
     yieldLabel: "plate",
+    stockSkuId: "sku-rice",
   },
   {
     id: "pack-greens",
@@ -898,6 +906,7 @@ export const seedIngredientPacks: IngredientPack[] = [
     packLabel: "bunch",
     yieldQty: 8,
     yieldLabel: "plate",
+    stockSkuId: "sku-greens",
   },
   {
     id: "pack-momo",
@@ -906,6 +915,7 @@ export const seedIngredientPacks: IngredientPack[] = [
     packLabel: "pack",
     yieldQty: 4,
     yieldLabel: "plate",
+    stockSkuId: "sku-momo",
   },
   {
     id: "pack-cocoa",
@@ -914,6 +924,7 @@ export const seedIngredientPacks: IngredientPack[] = [
     packLabel: "batch",
     yieldQty: 12,
     yieldLabel: "slice",
+    stockSkuId: "sku-cocoa",
   },
   {
     id: "pack-lemon",
@@ -922,6 +933,7 @@ export const seedIngredientPacks: IngredientPack[] = [
     packLabel: "kg",
     yieldQty: 20,
     yieldLabel: "glass",
+    stockSkuId: "sku-lemon",
   },
 ];
 
@@ -1566,13 +1578,42 @@ export function kitchenStatusLabel(status: DemoOrder["status"]): string {
   return status;
 }
 
-function stockUsageForLines(
+export type StockUsageLine = {
+  menuItemId: string;
+  qty: number;
+  voided?: boolean;
+};
+
+/**
+ * Stock qty used per SKU for order lines.
+ * Prefers Owner Cost recipes (pack.stockSkuId × unitsPerDish / yieldQty);
+ * falls back to menu recipe / stockSkuId.
+ */
+export function stockUsageForLines(
   menu: MenuItem[],
-  lines: { menuItemId: string; qty: number; voided?: boolean }[],
+  lines: StockUsageLine[],
+  packs: IngredientPack[] = [],
+  costRecipes: DishCostRecipe[] = [],
 ): Map<string, number> {
   const usage = new Map<string, number>();
   for (const line of lines) {
     if (line.voided) continue;
+    const costRecipe = costRecipes.find((r) => r.menuItemId === line.menuItemId);
+    if (costRecipe?.ingredients.length) {
+      for (const ing of costRecipe.ingredients) {
+        const pack = packs.find((p) => p.id === ing.packId);
+        if (!pack?.stockSkuId || !(pack.yieldQty > 0)) continue;
+        const stockQty =
+          (ing.unitsPerDish / pack.yieldQty) * line.qty;
+        if (!(stockQty > 0)) continue;
+        usage.set(
+          pack.stockSkuId,
+          (usage.get(pack.stockSkuId) ?? 0) + stockQty,
+        );
+      }
+      // Cost recipe owns the dish — do not mix with menu recipe fallback.
+      continue;
+    }
     const item = menu.find((m) => m.id === line.menuItemId);
     const recipe = item?.recipe?.length
       ? item.recipe
@@ -1589,9 +1630,11 @@ function stockUsageForLines(
 export function deductStockForLines(
   stock: StockItem[],
   menu: MenuItem[],
-  lines: { menuItemId: string; qty: number; voided?: boolean }[],
+  lines: StockUsageLine[],
+  packs: IngredientPack[] = [],
+  costRecipes: DishCostRecipe[] = [],
 ): StockItem[] {
-  const usage = stockUsageForLines(menu, lines);
+  const usage = stockUsageForLines(menu, lines, packs, costRecipes);
   return stock.map((row) => {
     const used = usage.get(row.id);
     if (!used) return row;
@@ -1603,13 +1646,46 @@ export function deductStockForLines(
 export function restoreStockForLines(
   stock: StockItem[],
   menu: MenuItem[],
-  lines: { menuItemId: string; qty: number; voided?: boolean }[],
+  lines: StockUsageLine[],
+  packs: IngredientPack[] = [],
+  costRecipes: DishCostRecipe[] = [],
 ): StockItem[] {
-  const usage = stockUsageForLines(menu, lines);
+  const usage = stockUsageForLines(menu, lines, packs, costRecipes);
   return stock.map((row) => {
     const used = usage.get(row.id);
     if (!used) return row;
     return { ...row, qty: +(row.qty + used).toFixed(2) };
+  });
+}
+
+/**
+ * Fill pack→stock links only when the field was never set.
+ * Empty string means Owner explicitly unlinked — do not re-attach.
+ */
+export function withPackStockLinks(
+  packs: IngredientPack[],
+  stock: StockItem[],
+  seedPacks: IngredientPack[] = seedIngredientPacks,
+): IngredientPack[] {
+  return packs.map((pack) => {
+    if (Object.prototype.hasOwnProperty.call(pack, "stockSkuId")) {
+      return pack;
+    }
+    const fromSeed = seedPacks.find((s) => s.id === pack.id);
+    if (
+      fromSeed?.stockSkuId &&
+      stock.some((s) => s.id === fromSeed.stockSkuId)
+    ) {
+      return { ...pack, stockSkuId: fromSeed.stockSkuId };
+    }
+    const name = pack.name.toLowerCase();
+    const byName = stock.find(
+      (s) =>
+        name.includes(s.name.toLowerCase()) ||
+        s.name.toLowerCase().includes(name.split(" ")[0] ?? ""),
+    );
+    if (byName) return { ...pack, stockSkuId: byName.id };
+    return { ...pack, stockSkuId: "" };
   });
 }
 

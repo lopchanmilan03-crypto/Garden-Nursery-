@@ -26,6 +26,7 @@ import {
   profitMarginPct,
   restoreStockForLines,
   stockAlertLevel,
+  withPackStockLinks,
   todayKharcha,
   todaySale,
   topSellers,
@@ -69,8 +70,9 @@ import {
 } from "@/lib/demo-data";
 
 /** Bump when seed baseline changes so browsers pick up a fresh zero start. */
-const STORAGE_KEY = "garden-restaurant-ops-v10";
+const STORAGE_KEY = "garden-restaurant-ops-v11";
 const LEGACY_STORAGE_KEYS = [
+  "garden-restaurant-ops-v10",
   "garden-restaurant-ops-v9",
   "garden-restaurant-ops-v8",
   "garden-restaurant-ops-v7",
@@ -203,18 +205,44 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
       ? { ...m, name: "Milan Lopchan" }
       : m,
   );
+  let stock = parsed.stock?.length ? parsed.stock : seed.stock;
+  const rawPacks = parsed.ingredientPacks?.length
+    ? parsed.ingredientPacks
+    : seed.ingredientPacks;
+  // Match against seed+saved stock so migrate can resolve sku ids, then
+  // only append seed rows that packs actually link to (never revive deletes).
+  const linkPool = (() => {
+    const byId = new Map(stock.map((row) => [row.id, row]));
+    for (const row of seed.stock) {
+      if (!byId.has(row.id)) byId.set(row.id, row);
+    }
+    return [...byId.values()];
+  })();
+  const ingredientPacks = withPackStockLinks(
+    rawPacks,
+    linkPool,
+    seed.ingredientPacks,
+  );
+  const haveSku = new Set(stock.map((row) => row.id));
+  for (const pack of ingredientPacks) {
+    if (!pack.stockSkuId || haveSku.has(pack.stockSkuId)) continue;
+    const row = seed.stock.find((s) => s.id === pack.stockSkuId);
+    if (row) {
+      stock = [...stock, row];
+      haveSku.add(row.id);
+    }
+  }
 
   return {
     ...seed,
     ...parsed,
     menuItems,
     staff,
+    stock,
     attendance: parsed.attendance?.length
       ? parsed.attendance
       : seed.attendance,
-    ingredientPacks: parsed.ingredientPacks?.length
-      ? parsed.ingredientPacks
-      : seed.ingredientPacks,
+    ingredientPacks,
     dishCostRecipes: parsed.dishCostRecipes?.length
       ? parsed.dishCostRecipes
       : seed.dishCostRecipes,
@@ -667,6 +695,9 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       patch((s) => ({
         ...s,
         stock: s.stock.filter((row) => row.id !== id),
+        ingredientPacks: s.ingredientPacks.map((p) =>
+          p.stockSkuId === id ? { ...p, stockSkuId: "" } : p,
+        ),
         menuItems: s.menuItems.map((m) => {
           const nextRecipe = (m.recipe ?? []).filter((r) => r.skuId !== id);
           const clearedSku =
@@ -837,9 +868,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           placedAt,
           type: input.type,
           source,
-          stockDeducted: true,
+          stockDeducted: false,
         };
-        const stock = deductStockForLines(s.stock, s.menuItems, input.lines);
         const tables = s.tables.map((t) => {
           if (!input.table) return t;
           const short = t.label.split(" · ")[0];
@@ -850,7 +880,6 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           ...s,
           kitchenTickets: [ticket, ...s.kitchenTickets],
           orders: [order, ...s.orders],
-          stock,
           tables,
         };
       });
@@ -873,26 +902,59 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     (id: string, status: KitchenTicket["status"]) =>
       patch((s) => {
         const ticket = s.kitchenTickets.find((t) => t.id === id);
+        if (!ticket) return s;
+        const linkedOrder = s.orders.find(
+          (o) =>
+            (ticket.orderId && o.id === ticket.orderId) ||
+            (!ticket.orderId &&
+              o.placedAt === ticket.placedAt &&
+              o.guest === ticket.guest),
+        );
+        const consuming =
+          status === "preparing" ||
+          status === "ready" ||
+          status === "bumped";
+        const lines =
+          ticket.lines?.length
+            ? ticket.lines
+            : (linkedOrder?.lines ?? []).filter((l) => !l.voided);
+        const shouldDeduct =
+          consuming &&
+          lines.length > 0 &&
+          !(linkedOrder?.stockDeducted);
+        const stock = shouldDeduct
+          ? deductStockForLines(
+              s.stock,
+              s.menuItems,
+              lines,
+              s.ingredientPacks,
+              s.dishCostRecipes,
+            )
+          : s.stock;
+        const map: Record<string, DemoOrder["status"]> = {
+          queued: "new",
+          preparing: "preparing",
+          ready: "ready",
+          bumped: "served",
+        };
         return {
           ...s,
+          stock,
           kitchenTickets: s.kitchenTickets.map((t) =>
             t.id === id ? { ...t, status } : t,
           ),
           orders: s.orders.map((o) => {
-            if (!ticket) return o;
             const linked =
               (ticket.orderId && o.id === ticket.orderId) ||
               (!ticket.orderId &&
                 o.placedAt === ticket.placedAt &&
                 o.guest === ticket.guest);
             if (!linked) return o;
-            const map: Record<string, DemoOrder["status"]> = {
-              queued: "new",
-              preparing: "preparing",
-              ready: "ready",
-              bumped: "served",
+            return {
+              ...o,
+              status: map[status] ?? o.status,
+              ...(shouldDeduct ? { stockDeducted: true } : {}),
             };
-            return { ...o, status: map[status] ?? o.status };
           }),
         };
       }),
@@ -954,7 +1016,13 @@ export function OpsProvider({ children }: { children: ReactNode }) {
             ? order.lines.filter((l) => !l.voided)
             : [];
         const stock = linesToRestore.length
-          ? restoreStockForLines(s.stock, s.menuItems, linesToRestore)
+          ? restoreStockForLines(
+              s.stock,
+              s.menuItems,
+              linesToRestore,
+              s.ingredientPacks,
+              s.dishCostRecipes,
+            )
           : s.stock;
         return {
           ...s,
@@ -1002,7 +1070,13 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         const line = order.lines[lineIndex];
         const stock =
           order.stockDeducted
-            ? restoreStockForLines(s.stock, s.menuItems, [line])
+            ? restoreStockForLines(
+                s.stock,
+                s.menuItems,
+                [line],
+                s.ingredientPacks,
+                s.dishCostRecipes,
+              )
             : s.stock;
         return {
           ...s,
