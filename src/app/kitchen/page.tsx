@@ -61,7 +61,7 @@ function KitchenInner() {
 
   return (
     <PhoneShell footer={<PhoneNav tabs={navTabs} />}>
-      <header className="sticky top-0 z-20 border-b border-[var(--garden-leaf)]/10 bg-[var(--garden-paper)] px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+      <header className="garden-sticky-header sticky top-0 z-20 border-b border-[var(--garden-leaf)]/10 bg-[#f2f5ef] px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="flex items-center justify-between">
           <div>
             <p className="font-[family-name:var(--font-display)] text-xl text-[var(--garden-deep)]">

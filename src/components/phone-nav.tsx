@@ -214,10 +214,20 @@ export function PhoneShell({
   return (
     <div
       className={cn(
-        "mx-auto flex min-h-[100svh] w-full max-w-md flex-col bg-[var(--garden-sand)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] shadow-[0_0_0_1px_rgba(15,46,31,0.06)]",
+        "relative mx-auto flex min-h-[100svh] w-full max-w-md flex-col bg-[#f2f5ef] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] shadow-[0_0_0_1px_rgba(15,46,31,0.06)]",
         className,
       )}
     >
+      {/* Solid opaque fill under the iOS status bar — no blur / glass */}
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-x-0 top-0 z-[100] bg-[#f2f5ef]"
+        style={{
+          height: "env(safe-area-inset-top, 0px)",
+          WebkitBackdropFilter: "none",
+          backdropFilter: "none",
+        }}
+      />
       <div className="relative flex flex-1 flex-col">{children}</div>
       {footer}
     </div>

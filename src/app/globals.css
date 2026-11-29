@@ -34,10 +34,10 @@ body {
 }
 
 body {
-  background: var(--garden-deep);
+  /* Opaque paper on phone PWA so status bar never frosts over deep green */
+  background: #f2f5ef;
   color: var(--foreground);
   font-family: var(--font-body), system-ui, sans-serif;
-  /* Center the phone shell on wide screens */
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -47,6 +47,19 @@ body {
       radial-gradient(ellipse 60% 40% at 50% 0%, rgba(79, 125, 92, 0.35), transparent 55%),
       var(--garden-deep);
   }
+}
+
+/* Kill glass / frosted chrome on sticky headers (iOS PWA) */
+.garden-sticky-header,
+.garden-sticky-header * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.garden-sticky-header {
+  background-color: #f2f5ef !important;
+  background-image: none !important;
+  isolation: isolate;
 }
 
 ::selection {

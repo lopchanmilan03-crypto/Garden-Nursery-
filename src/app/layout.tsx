@@ -27,8 +27,8 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: "Garden Ops",
-    // default = opaque system bar; content still uses viewport-fit=cover + safe-area padding
-    statusBarStyle: "default",
+    // Content draws under status bar; we paint solid paper via safe-area (no frosted theme).
+    statusBarStyle: "black-translucent",
   },
   icons: {
     icon: [
@@ -47,8 +47,9 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   viewportFit: "cover",
-  themeColor: "#0f2e1f",
-  colorScheme: "dark",
+  // Must match header paper — dark theme-color frosts the iOS status bar green.
+  themeColor: "#f2f5ef",
+  colorScheme: "light",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -57,7 +58,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${display.variable} ${body.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[var(--garden-deep)] font-[family-name:var(--font-body)]">
+      <body className="min-h-full flex flex-col bg-[#f2f5ef] font-[family-name:var(--font-body)]">
         <Providers>{children}</Providers>
         <PwaRegister />
       </body>
