@@ -56,6 +56,7 @@ import {
   normalizeCostTargets,
   overheadLineAmount,
   normalizePayMethod,
+  SEED_ESEWA_QR,
   pruneSettledOrders,
   removeClosedDayFromCostTargets,
   rollCostTargetsToDate,
@@ -89,9 +90,10 @@ import {
  * Current durable ops key. Bump only when seed baseline must force a soft
  * refresh — always migrate legacy → current (never delete-first).
  */
-/** Soft-refresh v13: Cash · eSewa · Khalti (replaces UPI/Card). */
-const STORAGE_KEY = "garden-restaurant-ops-v13";
+/** Soft-refresh v14: Owner-editable payment QR (eSewa seeded · Khalti upload). */
+const STORAGE_KEY = "garden-restaurant-ops-v14";
 const LEGACY_STORAGE_KEYS = [
+  "garden-restaurant-ops-v13",
   "garden-restaurant-ops-v12",
   "garden-restaurant-ops-v11",
   "garden-restaurant-ops-v10",
@@ -525,8 +527,49 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
       vatEnabled: false,
       dayClosingHour:
         parsed.settings?.dayClosingHour ?? seed.settings.dayClosingHour,
+      paymentQr: mergePaymentQrSettings(
+        parsed.settings?.paymentQr,
+        seed.settings.paymentQr,
+      ),
     },
     session: sanitizeSession(parsed.session),
+  };
+}
+
+/** Soft-refresh: keep Owner uploads; seed eSewa QR when missing. */
+function mergePaymentQrSettings(
+  parsed: OpsSettings["paymentQr"] | undefined,
+  seed: OpsSettings["paymentQr"] | undefined,
+): OpsSettings["paymentQr"] {
+  // Owner upload wins fully (incl. cleared label/phone). Seed only when absent.
+  const esewa = parsed?.esewa?.imageUrl
+    ? {
+        imageUrl: parsed.esewa.imageUrl,
+        ...(parsed.esewa.label ? { label: parsed.esewa.label } : {}),
+        ...(parsed.esewa.phone ? { phone: parsed.esewa.phone } : {}),
+      }
+    : {
+        imageUrl:
+          seed?.esewa?.imageUrl || SEED_ESEWA_QR.imageUrl,
+        label: seed?.esewa?.label ?? SEED_ESEWA_QR.label,
+        phone: seed?.esewa?.phone ?? SEED_ESEWA_QR.phone,
+      };
+  const khalti = parsed?.khalti?.imageUrl
+    ? {
+        imageUrl: parsed.khalti.imageUrl,
+        ...(parsed.khalti.label ? { label: parsed.khalti.label } : {}),
+        ...(parsed.khalti.phone ? { phone: parsed.khalti.phone } : {}),
+      }
+    : seed?.khalti?.imageUrl
+      ? {
+          imageUrl: seed.khalti.imageUrl,
+          ...(seed.khalti.label ? { label: seed.khalti.label } : {}),
+          ...(seed.khalti.phone ? { phone: seed.khalti.phone } : {}),
+        }
+      : undefined;
+  return {
+    esewa,
+    ...(khalti ? { khalti } : {}),
   };
 }
 
@@ -617,7 +660,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // Hydrate once from localStorage (client-only; avoid SSR mismatch).
-    // Migrate legacy → v13 without delete-first (eSewa/Khalti pay methods).
+    // Migrate legacy → v14 without delete-first (payment QR + prior pay methods).
     try {
       const found = readOpsRawFromStorage();
       if (found) {

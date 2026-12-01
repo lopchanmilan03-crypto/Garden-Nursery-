@@ -7,6 +7,7 @@ import {
   CustomerReceipt,
   type CustomerReceiptData,
 } from "@/components/customer-receipt";
+import { PaymentQrSettle } from "@/components/payment-qr-panel";
 import { PhoneNav, PhoneShell, type NavTab } from "@/components/phone-nav";
 import {
   OPS_TODAY,
@@ -622,6 +623,11 @@ function EmployeeInner() {
                     Collect now? (or hand to admin)
                   </p>
                   <PayMethods value={payMethod} onChange={setPayMethod} />
+                  <PaymentQrSettle
+                    method={payMethod}
+                    amount={sentDue}
+                    settings={state.settings}
+                  />
                   <button
                     type="button"
                     onClick={() => {
@@ -866,6 +872,11 @@ function EmployeeInner() {
                         <PayMethods
                           value={payMethod}
                           onChange={setPayMethod}
+                        />
+                        <PaymentQrSettle
+                          method={payMethod}
+                          amount={due}
+                          settings={state.settings}
                         />
                         <button
                           type="button"

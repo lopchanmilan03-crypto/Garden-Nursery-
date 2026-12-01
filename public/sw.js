@@ -1,5 +1,5 @@
 /* Garden Restaurant Ops — installable PWA shell cache */
-const CACHE = "garden-ops-v14";
+const CACHE = "garden-ops-v15";
 const PRECACHE = [
   "/",
   "/admin",
@@ -8,6 +8,7 @@ const PRECACHE = [
   "/cashier",
   "/manifest.webmanifest",
   "/brand/garden-mark-128.png",
+  "/payments/esewa-qr.jpg",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/apple-touch-icon.png",

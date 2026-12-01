@@ -1085,6 +1085,21 @@ export type PreferredBillPrinter = {
   kind: "bluetooth" | "serial" | "system";
 };
 
+/** Wallet QR shown on Cashier settle (eSewa / Khalti). */
+export type PaymentQrEntry = {
+  /** Public asset path or data URL uploaded by Owner. */
+  imageUrl: string;
+  /** Optional display name on the QR card. */
+  label?: string;
+  /** Optional phone / wallet id. */
+  phone?: string;
+};
+
+export type PaymentQrSettings = {
+  esewa?: PaymentQrEntry;
+  khalti?: PaymentQrEntry;
+};
+
 export type OpsSettings = {
   vatEnabled: boolean;
   vatPercent: number;
@@ -1095,6 +1110,8 @@ export type OpsSettings = {
   dayClosingHour?: number;
   /** Last connected or chosen bill printer for Cashier Print. */
   preferredPrinter?: PreferredBillPrinter | null;
+  /** Owner-managed payment QR images for eSewa / Khalti. */
+  paymentQr?: PaymentQrSettings;
 };
 
 /** Pack → yield for recipe costing (e.g. milk NPR 100 → 10 cups). */
@@ -1227,11 +1244,31 @@ export function withSeedRecipes(items: MenuItem[]): MenuItem[] {
   });
 }
 
+/** Seeded eSewa QR (Milan Lopchan · 9860851016) — Owner can replace. */
+export const SEED_ESEWA_QR: PaymentQrEntry = {
+  imageUrl: "/payments/esewa-qr.jpg",
+  label: "Milan Lopchan",
+  phone: "9860851016",
+};
+
 const defaultSettings: OpsSettings = {
   vatEnabled: false,
   vatPercent: 13,
   dayClosingHour: 0,
+  paymentQr: {
+    esewa: { ...SEED_ESEWA_QR },
+  },
 };
+
+/** Resolve QR for a wallet pay method (cash → none). */
+export function paymentQrForMethod(
+  settings: OpsSettings,
+  method: PayMethod | string | undefined,
+): PaymentQrEntry | null {
+  if (method === "esewa") return settings.paymentQr?.esewa ?? null;
+  if (method === "khalti") return settings.paymentQr?.khalti ?? null;
+  return null;
+}
 
 /** Fresh start — no past closed days. */
 export const seedDayHistory: DayRecord[] = [];

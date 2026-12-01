@@ -10,6 +10,10 @@ import {
   type CustomerReceiptData,
 } from "@/components/customer-receipt";
 import { PhoneNav, PhoneShell, type NavTab } from "@/components/phone-nav";
+import {
+  PaymentQrOwnerEditor,
+  PaymentQrSettle,
+} from "@/components/payment-qr-panel";
 import { SoftNumberInput } from "@/components/soft-number-input";
 import {
   OPS_TODAY,
@@ -622,6 +626,11 @@ function AdminInner() {
                           value={payMethod}
                           onChange={setPayMethod}
                         />
+                        <PaymentQrSettle
+                          method={payMethod}
+                          amount={due}
+                          settings={state.settings}
+                        />
                         <button
                           type="button"
                           className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-gold)] text-base font-semibold text-[var(--garden-deep)]"
@@ -1007,6 +1016,10 @@ function AdminInner() {
                 No VAT added — total equals item subtotal (plus tip if any).
               </p>
             </div>
+            <PaymentQrOwnerEditor
+              value={state.settings.paymentQr}
+              onChange={(paymentQr) => updateSettings({ paymentQr })}
+            />
             <div className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
               <p className="font-semibold text-[var(--garden-deep)]">
                 Auto day-close

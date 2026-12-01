@@ -17,6 +17,7 @@ import {
   payMethodLabel,
   type PayMethod,
 } from "@/lib/demo-data";
+import { PaymentQrSettle } from "@/components/payment-qr-panel";
 import { useOps } from "@/lib/ops-store";
 import { cn, formatNpr } from "@/lib/utils";
 
@@ -293,6 +294,11 @@ function CashierInner() {
                 {open ? (
                   <div className="mt-3 space-y-2">
                     <PayMethods value={payMethod} onChange={setPayMethod} />
+                    <PaymentQrSettle
+                      method={payMethod}
+                      amount={bill.total}
+                      settings={state.settings}
+                    />
                     <button
                       type="button"
                       className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-gold)] text-base font-semibold text-[var(--garden-deep)]"
