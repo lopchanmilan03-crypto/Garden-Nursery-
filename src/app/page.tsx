@@ -13,6 +13,7 @@ import {
   checkPersonPasscode,
   homeCardNames,
   homeForSession,
+  isOwnerPerson,
   peopleForPrimaryRole,
   personPasscodeIsSet,
   restaurant,
@@ -42,16 +43,15 @@ const labels: Record<AuthRole, string> = {
 
 const ROLE_ORDER: AuthRole[] = ["owner", "staff", "kitchen", "cashier"];
 
-type PasscodeRole = Exclude<AuthRole, "owner">;
-
 export default function LoginPage() {
-  const { enterAs, enterAsPerson, logout, state, ready } = useOps();
+  const { enterAsPerson, logout, state, ready, updateLoginPerson } = useOps();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [splashDismissed, setSplashDismissed] = useState(false);
-  const [pendingRole, setPendingRole] = useState<PasscodeRole | null>(null);
+  const [pendingRole, setPendingRole] = useState<AuthRole | null>(null);
   const [pendingPerson, setPendingPerson] = useState<LoginPerson | null>(null);
   const [passcode, setPasscode] = useState("");
+  const [confirmPasscode, setConfirmPasscode] = useState("");
   const navigating = useRef(false);
   /** Blocks auto-continue into a role after history-back / bfcache restore. */
   const historyReturn = useRef(false);
@@ -76,6 +76,17 @@ export default function LoginPage() {
     [people],
   );
 
+  // Live person while on passcode / bootstrap (store may update mid-flow).
+  const livePendingPerson = useMemo(() => {
+    if (!pendingPerson) return null;
+    return people.find((p) => p.id === pendingPerson.id) ?? pendingPerson;
+  }, [people, pendingPerson]);
+
+  const bootstrapOwner =
+    !!livePendingPerson &&
+    isOwnerPerson(livePendingPerson) &&
+    !personPasscodeIsSet(livePendingPerson);
+
   // iOS edge-swipe / bfcache restores this page with navigating/busy stuck true
   // and a leftover role session — role taps no-op until force-quit. Clear that.
   useEffect(() => {
@@ -87,6 +98,7 @@ export default function LoginPage() {
       setPendingRole(null);
       setPendingPerson(null);
       setPasscode("");
+      setConfirmPasscode("");
       void logout();
     }
 
@@ -160,37 +172,14 @@ export default function LoginPage() {
     }
   }
 
-  async function completeOwnerLogin() {
-    setBusy(true);
-    setError("");
-    navigating.current = true;
-    historyReturn.current = false;
-    try {
-      const ok = await enterAs("owner");
-      if (!ok) {
-        navigating.current = false;
-        setBusy(false);
-        setError("Could not start session — try again");
-        return;
-      }
-      window.location.replace(ROLE_HOME.owner);
-    } catch {
-      navigating.current = false;
-      setBusy(false);
-      setError("Could not start session — try again");
-    }
-  }
-
   async function pickRole(role: AuthRole) {
     if (busy || navigating.current || showSplash) return;
     setError("");
-    if (!roleRequiresPasscode(role)) {
-      await completeOwnerLogin();
-      return;
-    }
+    if (!roleRequiresPasscode(role)) return;
     setPendingRole(role);
     setPendingPerson(null);
     setPasscode("");
+    setConfirmPasscode("");
   }
 
   function pickPerson(person: LoginPerson) {
@@ -198,26 +187,55 @@ export default function LoginPage() {
     setError("");
     setPendingPerson(person);
     setPasscode("");
+    setConfirmPasscode("");
   }
 
   async function submitPasscode() {
-    if (!pendingPerson || busy || navigating.current) return;
-    if (!personPasscodeIsSet(pendingPerson)) {
+    if (!livePendingPerson || busy || navigating.current) return;
+
+    // First Owner login: create + confirm so Milan is never locked out.
+    if (bootstrapOwner) {
+      const next = passcode.trim();
+      if (!next) {
+        setError("Enter a new Owner passcode");
+        passcodeInputRef.current?.focus();
+        return;
+      }
+      if (next !== confirmPasscode.trim()) {
+        setConfirmPasscode("");
+        setError("Passcodes do not match — try again");
+        return;
+      }
+      updateLoginPerson(livePendingPerson.id, { passcode: next });
+      const person = {
+        ...livePendingPerson,
+        passcode: next,
+      };
+      setPendingRole(null);
+      setPendingPerson(null);
+      setPasscode("");
+      setConfirmPasscode("");
+      await completeLoginPerson(person);
+      return;
+    }
+
+    if (!personPasscodeIsSet(livePendingPerson)) {
       setPasscode("");
       setError("Passcode not set — ask Owner (Manage Staff)");
       passcodeInputRef.current?.focus();
       return;
     }
-    if (!checkPersonPasscode(pendingPerson, passcode)) {
+    if (!checkPersonPasscode(livePendingPerson, passcode)) {
       setPasscode("");
       setError("Wrong passcode — try again");
       passcodeInputRef.current?.focus();
       return;
     }
-    const person = pendingPerson;
+    const person = livePendingPerson;
     setPendingRole(null);
     setPendingPerson(null);
     setPasscode("");
+    setConfirmPasscode("");
     await completeLoginPerson(person);
   }
 
@@ -226,11 +244,13 @@ export default function LoginPage() {
     if (pendingPerson) {
       setPendingPerson(null);
       setPasscode("");
+      setConfirmPasscode("");
       setError("");
       return;
     }
     setPendingRole(null);
     setPasscode("");
+    setConfirmPasscode("");
     setError("");
   }
 
@@ -267,24 +287,26 @@ export default function LoginPage() {
               {restaurant.name}
             </h1>
             <p className="mt-3 max-w-[18rem] text-sm leading-relaxed text-[var(--garden-ink)]/65">
-              Owner taps in. Staff, Kitchen &amp; Cashier pick their name, then
-              enter a passcode.
+              Pick a role, then your name, then enter a passcode. Owner creates
+              one on first tap if unset.
             </p>
           </header>
 
           <div className="animate-rise-delay-1 mt-auto flex flex-col gap-3 pb-4">
-            {pendingPerson ? (
+            {livePendingPerson ? (
               <div className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/15">
                 <p className="text-[10px] uppercase tracking-[0.22em] text-[var(--garden-leaf)]">
-                  Passcode
+                  {bootstrapOwner ? "Create passcode" : "Passcode"}
                 </p>
                 <p className="mt-1 font-semibold text-[var(--garden-deep)]">
-                  {pendingPerson.name}
+                  {livePendingPerson.name}
                 </p>
                 <p className="mt-1 text-xs text-[var(--garden-ink)]/55">
-                  {personPasscodeIsSet(pendingPerson)
-                    ? `Enter as ${labels[pendingPerson.primaryRole]}`
-                    : "Owner must set this passcode in Manage Staff first."}
+                  {bootstrapOwner
+                    ? "First time as Owner — create and confirm a passcode. You can change it later in Manage Staff."
+                    : personPasscodeIsSet(livePendingPerson)
+                      ? `Enter as ${labels[livePendingPerson.primaryRole]}`
+                      : "Owner must set this passcode in Manage Staff first."}
                 </p>
                 <form
                   className="mt-3 space-y-3"
@@ -297,7 +319,9 @@ export default function LoginPage() {
                     ref={passcodeInputRef}
                     type="password"
                     inputMode="text"
-                    autoComplete="current-password"
+                    autoComplete={
+                      bootstrapOwner ? "new-password" : "current-password"
+                    }
                     name="person-passcode"
                     value={passcode}
                     disabled={busy}
@@ -305,9 +329,27 @@ export default function LoginPage() {
                       setPasscode(e.target.value);
                       if (error) setError("");
                     }}
-                    placeholder="Passcode"
+                    placeholder={
+                      bootstrapOwner ? "New Owner passcode" : "Passcode"
+                    }
                     className="h-12 w-full rounded-xl border border-[var(--garden-leaf)]/20 bg-[var(--garden-fog)]/60 px-3 text-base text-[var(--garden-deep)] outline-none focus:border-[var(--garden-leaf)]"
                   />
+                  {bootstrapOwner ? (
+                    <input
+                      type="password"
+                      inputMode="text"
+                      autoComplete="new-password"
+                      name="person-passcode-confirm"
+                      value={confirmPasscode}
+                      disabled={busy}
+                      onChange={(e) => {
+                        setConfirmPasscode(e.target.value);
+                        if (error) setError("");
+                      }}
+                      placeholder="Confirm passcode"
+                      className="h-12 w-full rounded-xl border border-[var(--garden-leaf)]/20 bg-[var(--garden-fog)]/60 px-3 text-base text-[var(--garden-deep)] outline-none focus:border-[var(--garden-leaf)]"
+                    />
+                  ) : null}
                   {error ? (
                     <p className="text-sm text-red-700">{error}</p>
                   ) : null}
@@ -322,10 +364,14 @@ export default function LoginPage() {
                     </button>
                     <button
                       type="submit"
-                      disabled={busy || !passcode}
+                      disabled={
+                        busy ||
+                        !passcode ||
+                        (bootstrapOwner && !confirmPasscode)
+                      }
                       className="flex min-h-12 items-center justify-center rounded-xl bg-[var(--garden-deep)] text-sm font-semibold text-white disabled:opacity-60"
                     >
-                      Enter
+                      {bootstrapOwner ? "Save & enter" : "Enter"}
                     </button>
                   </div>
                 </form>
@@ -357,7 +403,11 @@ export default function LoginPage() {
                         >
                           <span>{person.name}</span>
                           <span className="text-[11px] font-medium text-[var(--garden-ink)]/45">
-                            {personPasscodeIsSet(person) ? "Passcode" : "Not set"}
+                            {isOwnerPerson(person) && !personPasscodeIsSet(person)
+                              ? "Create"
+                              : personPasscodeIsSet(person)
+                                ? "Passcode"
+                                : "Not set"}
                           </span>
                         </button>
                       </li>

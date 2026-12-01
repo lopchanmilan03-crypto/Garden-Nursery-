@@ -221,7 +221,7 @@ type PlaceOrderInput = {
 type OpsContextValue = {
   state: OpsState;
   ready: boolean;
-  /** @deprecated Prefer enterAsPerson — kept for Owner 1-tap / resume. */
+  /** @deprecated Prefer enterAsPerson — kept for role resume / fallback. */
   enterAs: (role: AuthRole) => Promise<boolean>;
   enterAsPerson: (personId: string) => Promise<boolean>;
   logout: () => Promise<void>;
@@ -1379,17 +1379,20 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       patch((s) => {
         const loginPeople = s.loginPeople.map((row) => {
           if (row.id !== id) return row;
-          // Owner is never restricted / renamed away from Milan.
+          // Owner stays Milan with full access; passcode may be set/changed.
           if (row.id === "st-owner" || row.primaryRole === "owner") {
+            const nextPass =
+              typeof personPatch.passcode === "string"
+                ? personPatch.passcode.trim()
+                : row.passcode;
             return normalizeLoginPerson(
               {
                 ...row,
-                ...personPatch,
                 id: "st-owner",
                 primaryRole: "owner",
                 name: "Milan Lopchan",
                 permissions: [...ALL_AREA_PERMISSIONS],
-                passcode: "",
+                passcode: nextPass,
                 active: true,
               },
               row,

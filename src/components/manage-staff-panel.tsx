@@ -5,6 +5,7 @@ import {
   ALL_AREA_PERMISSIONS,
   AREA_PERMISSION_LABELS,
   defaultPermissionsForRole,
+  isOwnerPerson,
   type AreaPermission,
   type AuthRole,
   type LoginPerson,
@@ -86,10 +87,17 @@ export function ManageStaffPanel() {
     if (!editingId) return;
     const person = people.find((p) => p.id === editingId);
     if (!person) return;
-    if (person.id === "st-owner" || person.primaryRole === "owner") {
-      cancelForm();
+
+    // Owner: passcode only (name / role / areas stay locked).
+    if (isOwnerPerson(person)) {
+      updateLoginPerson(editingId, {
+        passcode: draftPass.trim(),
+      });
+      setSavedFlash(draftPass.trim() ? "Owner passcode saved" : "Owner passcode cleared");
+      setEditingId(null);
       return;
     }
+
     const name = draftName.trim();
     if (!name) return;
     updateLoginPerson(editingId, {
@@ -128,7 +136,7 @@ export function ManageStaffPanel() {
 
   function deactivate(id: string) {
     const person = people.find((p) => p.id === id);
-    if (!person || person.id === "st-owner" || person.primaryRole === "owner") {
+    if (!person || isOwnerPerson(person)) {
       return;
     }
     if (
@@ -149,8 +157,8 @@ export function ManageStaffPanel() {
         Manage Staff
       </h2>
       <p className="text-sm text-[var(--garden-ink)]/55">
-        People, primary role, area access, and passcodes. Owner (Milan) always
-        has every page — no PIN.
+        People, primary role, area access, and passcodes. Owner (Milan) keeps
+        every page — set or change his passcode here.
       </p>
 
       {savedFlash ? (
@@ -163,8 +171,7 @@ export function ManageStaffPanel() {
         {people
           .filter((p) => p.active || p.primaryRole === "owner")
           .map((person) => {
-            const isOwner =
-              person.id === "st-owner" || person.primaryRole === "owner";
+            const isOwner = isOwnerPerson(person);
             const editing = editingId === person.id;
             return (
               <li
@@ -180,7 +187,11 @@ export function ManageStaffPanel() {
                         </p>
                         <p className="text-xs text-[var(--garden-ink)]/50">
                           {isOwner
-                            ? "Owner · all areas · no passcode"
+                            ? `Owner · all areas · ${
+                                person.passcode.trim()
+                                  ? "passcode set"
+                                  : "passcode not set"
+                              }`
                             : `${ROLE_LABEL[person.primaryRole as Exclude<AuthRole, "owner">] ?? person.primaryRole} · ${
                                 person.passcode.trim()
                                   ? "passcode set"
@@ -194,17 +205,21 @@ export function ManageStaffPanel() {
                               .map((a) => AREA_PERMISSION_LABELS[a])
                               .join(" · ") || "none"}
                           </p>
-                        ) : null}
+                        ) : (
+                          <p className="mt-1 text-[11px] text-[var(--garden-ink)]/45">
+                            Access: all areas (locked)
+                          </p>
+                        )}
                       </div>
-                      {!isOwner ? (
-                        <div className="flex shrink-0 flex-col gap-1">
-                          <button
-                            type="button"
-                            onClick={() => startEdit(person)}
-                            className="rounded-xl bg-[var(--garden-fog)] px-3 py-2 text-xs font-semibold text-[var(--garden-deep)]"
-                          >
-                            Edit
-                          </button>
+                      <div className="flex shrink-0 flex-col gap-1">
+                        <button
+                          type="button"
+                          onClick={() => startEdit(person)}
+                          className="rounded-xl bg-[var(--garden-fog)] px-3 py-2 text-xs font-semibold text-[var(--garden-deep)]"
+                        >
+                          Edit
+                        </button>
+                        {!isOwner ? (
                           <button
                             type="button"
                             onClick={() => deactivate(person.id)}
@@ -212,14 +227,21 @@ export function ManageStaffPanel() {
                           >
                             Remove
                           </button>
-                        </div>
-                      ) : (
-                        <span className="rounded-full bg-[var(--garden-gold)]/80 px-2.5 py-1 text-[10px] font-semibold text-[var(--garden-deep)]">
-                          Locked
-                        </span>
-                      )}
+                        ) : (
+                          <span className="rounded-full bg-[var(--garden-gold)]/80 px-2.5 py-1 text-center text-[10px] font-semibold text-[var(--garden-deep)]">
+                            Owner
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </>
+                ) : isOwner ? (
+                  <OwnerPasscodeForm
+                    draftPass={draftPass}
+                    onPass={setDraftPass}
+                    onSave={saveEdit}
+                    onCancel={cancelForm}
+                  />
                 ) : (
                   <PersonForm
                     draftName={draftName}
@@ -275,6 +297,60 @@ export function ManageStaffPanel() {
         </button>
       )}
     </>
+  );
+}
+
+function OwnerPasscodeForm({
+  draftPass,
+  onPass,
+  onSave,
+  onCancel,
+}: {
+  draftPass: string;
+  onPass: (v: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="space-y-3">
+      <p className="font-semibold text-[var(--garden-deep)]">Milan Lopchan</p>
+      <p className="text-xs text-[var(--garden-ink)]/50">
+        Owner · name, role, and full access stay locked. Set or change the
+        Owner passcode only.
+      </p>
+      <label className="block text-[11px] text-[var(--garden-ink)]/50">
+        Owner passcode
+        {!draftPass.trim() ? (
+          <span className="ml-1 text-[10px] text-amber-700/80">
+            (empty · first Owner tap will create one)
+          </span>
+        ) : null}
+        <input
+          type="password"
+          autoComplete="new-password"
+          value={draftPass}
+          onChange={(e) => onPass(e.target.value)}
+          placeholder="Set Owner passcode"
+          className="mt-1 h-11 w-full rounded-xl border border-[var(--garden-leaf)]/15 px-3 text-sm font-semibold text-[var(--garden-deep)]"
+        />
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="flex min-h-12 items-center justify-center rounded-xl bg-[var(--garden-fog)] text-sm font-semibold"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={onSave}
+          className="flex min-h-12 items-center justify-center rounded-xl bg-[var(--garden-deep)] text-sm font-semibold text-white"
+        >
+          Save passcode
+        </button>
+      </div>
+    </div>
   );
 }
 
