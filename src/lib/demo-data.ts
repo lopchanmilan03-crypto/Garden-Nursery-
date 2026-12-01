@@ -56,7 +56,7 @@ export type LoginPerson = {
   primaryRole: AuthRole;
   /** Areas this person may open. Owner always has all (enforced in helpers). */
   permissions: AreaPermission[];
-  /** Empty = cannot log in until Owner sets a passcode. Owner ignores. */
+  /** Empty = cannot log in until a passcode is set (Owner bootstraps on first tap). */
   passcode: string;
   /** Soft-remove from home / login without deleting history links. */
   active: boolean;
@@ -821,13 +821,13 @@ export const seedMenuItems: MenuItem[] = [
   },
 ];
 
-/** Demo role entry — Owner is 1-tap; others need a passcode. */
+/** Demo role entry — every role uses a passcode (Owner bootstraps if unset). */
 export const roleProfiles: RoleProfile[] = [
   {
     role: "owner",
     staffId: "st-owner",
     displayName: "Milan Lopchan",
-    hint: "1-tap · dash, bills, stock",
+    hint: "Passcode · dash, bills, stock",
   },
   {
     role: "staff",
@@ -860,13 +860,13 @@ export function defaultPermissionsForRole(
 }
 
 export const ROLE_HINTS: Record<AuthRole, string> = {
-  owner: "1-tap · dash, bills, stock",
+  owner: "Passcode · dash, bills, stock",
   staff: "Passcode · floor orders",
   kitchen: "Passcode · kitchen board",
   cashier: "Passcode · settle tables",
 };
 
-/** Seed login people — Owner editable except Owner row. */
+/** Seed login people — Owner passcode starts empty (no shipped secret). */
 export const seedLoginPeople: LoginPerson[] = [
   {
     id: "st-owner",
@@ -947,10 +947,14 @@ export function isAreaPermission(value: string): value is AreaPermission {
   );
 }
 
-export function roleRequiresPasscode(
-  role: AuthRole,
-): role is Exclude<AuthRole, "owner"> {
-  return role !== "owner";
+/** Every home role uses a passcode (Owner included once set / after bootstrap). */
+export function roleRequiresPasscode(role: AuthRole): boolean {
+  return (
+    role === "owner" ||
+    role === "staff" ||
+    role === "kitchen" ||
+    role === "cashier"
+  );
 }
 
 export function rolePasscodeIsSet(
@@ -1023,7 +1027,7 @@ export function normalizeLoginPerson(
   const isOwner =
     raw.id === "st-owner" || primaryRole === "owner" || fallback?.id === "st-owner";
   return {
-    id: raw.id,
+    id: isOwner ? "st-owner" : raw.id,
     name:
       isOwner
         ? "Milan Lopchan"
@@ -1032,7 +1036,8 @@ export function normalizeLoginPerson(
     permissions: isOwner
       ? [...ALL_AREA_PERMISSIONS]
       : normalizePermissions(raw.permissions, primaryRole),
-    passcode: isOwner ? "" : (raw.passcode ?? fallback?.passcode ?? "").trim(),
+    // Owner may store a passcode (never ship a default — empty until set).
+    passcode: (raw.passcode ?? fallback?.passcode ?? "").trim(),
     active: isOwner ? true : raw.active !== false,
   };
 }
@@ -1101,15 +1106,17 @@ export function mergeLoginPeople(
 }
 
 export function personPasscodeIsSet(person: LoginPerson): boolean {
-  if (person.primaryRole === "owner" || person.id === "st-owner") return true;
   return Boolean(person.passcode.trim());
+}
+
+export function isOwnerPerson(person: Pick<LoginPerson, "id" | "primaryRole">): boolean {
+  return person.id === "st-owner" || person.primaryRole === "owner";
 }
 
 export function checkPersonPasscode(
   person: LoginPerson,
   code: string,
 ): boolean {
-  if (person.primaryRole === "owner" || person.id === "st-owner") return true;
   const expected = person.passcode.trim();
   if (!expected) return false;
   return expected === code.trim();
@@ -1523,7 +1530,7 @@ export type OpsSettings = {
   paymentQr?: PaymentQrSettings;
   /**
    * Passcodes for Staff / Kitchen / Cashier role entry.
-   * Owner has no PIN — 1-tap login. Empty/unset = that role cannot log in.
+   * Legacy role passcodes (migrated into LoginPerson). Prefer per-person codes.
    */
   rolePasscodes?: RolePasscodes;
 };
