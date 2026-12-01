@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useOps } from "@/lib/ops-store";
 import { cn } from "@/lib/utils";
-import type { AuthRole } from "@/lib/demo-data";
+import type { AreaPermission, AuthSession } from "@/lib/demo-data";
 
 export type NavTab = {
   href?: string;
@@ -14,68 +14,82 @@ export type NavTab = {
   logout?: boolean;
 };
 
-function defaultTabs(role: AuthRole | null, pathname: string): NavTab[] {
-  if (role === "kitchen") {
+function defaultTabs(
+  session: AuthSession | null,
+  pathname: string,
+): NavTab[] {
+  if (!session) {
+    return [{ label: "Out", logout: true }];
+  }
+
+  if (session.role === "owner") {
     return [
       {
-        href: "/kitchen",
-        label: "Board",
-        active: pathname.startsWith("/kitchen"),
+        href: "/admin",
+        label: "Dash",
+        active:
+          pathname.startsWith("/admin") || pathname.startsWith("/dashboard"),
       },
-      { href: "/kitchen", label: "Stock", active: false },
-      { label: "Out", logout: true },
-    ];
-  }
-  if (role === "cashier") {
-    return [
       {
         href: "/cashier",
         label: "Cashier",
         active: pathname.startsWith("/cashier"),
       },
-      { label: "Out", logout: true },
-    ];
-  }
-  if (role === "staff") {
-    return [
       {
         href: "/employee",
-        label: "Order",
+        label: "Floor",
         active:
           pathname.startsWith("/employee") ||
           pathname.startsWith("/order") ||
           pathname.startsWith("/staff"),
       },
-      { href: "/employee", label: "Stock", active: false },
+      {
+        href: "/kitchen",
+        label: "Kitchen",
+        active: pathname.startsWith("/kitchen"),
+      },
       { label: "Out", logout: true },
     ];
   }
-  return [
-    {
-      href: "/admin",
-      label: "Dash",
-      active: pathname.startsWith("/admin") || pathname.startsWith("/dashboard"),
-    },
-    {
-      href: "/cashier",
-      label: "Cashier",
-      active: pathname.startsWith("/cashier"),
-    },
-    {
+
+  const perms = new Set<AreaPermission>(session.permissions);
+  const tabs: NavTab[] = [];
+
+  if (perms.has("employee")) {
+    tabs.push({
       href: "/employee",
-      label: "Floor",
+      label: "Order",
       active:
         pathname.startsWith("/employee") ||
         pathname.startsWith("/order") ||
         pathname.startsWith("/staff"),
-    },
-    {
+    });
+  }
+  if (perms.has("kitchen")) {
+    tabs.push({
       href: "/kitchen",
       label: "Kitchen",
       active: pathname.startsWith("/kitchen"),
-    },
-    { label: "Out", logout: true },
-  ];
+    });
+  }
+  if (perms.has("cashier")) {
+    tabs.push({
+      href: "/cashier",
+      label: "Cashier",
+      active: pathname.startsWith("/cashier"),
+    });
+  }
+
+  if (tabs.length === 0) {
+    tabs.push({
+      href: "/",
+      label: "Home",
+      active: true,
+    });
+  }
+
+  tabs.push({ label: "Out", logout: true });
+  return tabs;
 }
 
 export function PhoneNav({
@@ -88,9 +102,8 @@ export function PhoneNav({
 }) {
   const pathname = usePathname();
   const { state, logout } = useOps();
-  const role = state.session?.role ?? null;
   const dark = tone === "dark";
-  const tabs = tabsOverride ?? defaultTabs(role, pathname);
+  const tabs = tabsOverride ?? defaultTabs(state.session, pathname);
 
   async function handleLogout() {
     await logout();

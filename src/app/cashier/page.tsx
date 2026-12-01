@@ -23,7 +23,7 @@ import { cn, formatNpr } from "@/lib/utils";
 
 export default function CashierPage() {
   return (
-    <AuthGate allow={["cashier", "owner"]}>
+    <AuthGate allow={["cashier", "owner"]} area="cashier">
       <CashierInner />
     </AuthGate>
   );

@@ -33,10 +33,41 @@ export type MenuItem = {
 /** App login role (maps floor → "staff"). */
 export type AuthRole = "owner" | "staff" | "kitchen" | "cashier";
 
+/** Staff-facing areas Owner can grant per person. */
+export type AreaPermission = "employee" | "kitchen" | "cashier";
+
+export const ALL_AREA_PERMISSIONS: AreaPermission[] = [
+  "employee",
+  "kitchen",
+  "cashier",
+];
+
+export const AREA_PERMISSION_LABELS: Record<AreaPermission, string> = {
+  employee: "Staff / Orders",
+  kitchen: "Kitchen",
+  cashier: "Cashier",
+};
+
+/** Login person — Owner manages name, primary role, permissions, passcode. */
+export type LoginPerson = {
+  id: string;
+  name: string;
+  /** Primary role — groups under home Owner/Staff/Kitchen/Cashier cards. */
+  primaryRole: AuthRole;
+  /** Areas this person may open. Owner always has all (enforced in helpers). */
+  permissions: AreaPermission[];
+  /** Empty = cannot log in until Owner sets a passcode. Owner ignores. */
+  passcode: string;
+  /** Soft-remove from home / login without deleting history links. */
+  active: boolean;
+};
+
 export type AuthSession = {
   role: AuthRole;
   staffId: string;
   displayName: string;
+  /** Effective permissions for AuthGate / proxy (Owner = all areas). */
+  permissions: AreaPermission[];
 };
 
 /** Demo role profiles — entry by role tap, not passwords. */
@@ -818,7 +849,60 @@ export const roleProfiles: RoleProfile[] = [
   },
 ];
 
-/** Staff / Kitchen / Cashier passcodes — Owner sets in Admin → More. */
+/** Default area for a primary role (Owner Manage Staff seeds). */
+export function defaultPermissionsForRole(
+  role: AuthRole,
+): AreaPermission[] {
+  if (role === "owner") return [...ALL_AREA_PERMISSIONS];
+  if (role === "staff") return ["employee"];
+  if (role === "kitchen") return ["kitchen"];
+  return ["cashier"];
+}
+
+export const ROLE_HINTS: Record<AuthRole, string> = {
+  owner: "1-tap · dash, bills, stock",
+  staff: "Passcode · floor orders",
+  kitchen: "Passcode · kitchen board",
+  cashier: "Passcode · settle tables",
+};
+
+/** Seed login people — Owner editable except Owner row. */
+export const seedLoginPeople: LoginPerson[] = [
+  {
+    id: "st-owner",
+    name: "Milan Lopchan",
+    primaryRole: "owner",
+    permissions: [...ALL_AREA_PERMISSIONS],
+    passcode: "",
+    active: true,
+  },
+  {
+    id: "st-sita",
+    name: "Sita Gurung",
+    primaryRole: "staff",
+    permissions: ["employee"],
+    passcode: "",
+    active: true,
+  },
+  {
+    id: "st-chef",
+    name: "Bikash Lama",
+    primaryRole: "kitchen",
+    permissions: ["kitchen"],
+    passcode: "",
+    active: true,
+  },
+  {
+    id: "st-cash",
+    name: "Maya Tamang",
+    primaryRole: "cashier",
+    permissions: ["cashier"],
+    passcode: "",
+    active: true,
+  },
+];
+
+/** @deprecated Prefer per-person passcodes on LoginPerson. Kept for migrate. */
 export type RolePasscodes = {
   staff: string;
   kitchen: string;
@@ -840,6 +924,12 @@ export const ROLE_HOME: Record<AuthRole, string> = {
   cashier: "/cashier",
 };
 
+export const AREA_HOME: Record<AreaPermission, string> = {
+  employee: "/employee",
+  kitchen: "/kitchen",
+  cashier: "/cashier",
+};
+
 export const SESSION_COOKIE = "garden-ops-role";
 
 export function isAuthRole(value: string): value is AuthRole {
@@ -848,6 +938,12 @@ export function isAuthRole(value: string): value is AuthRole {
     value === "staff" ||
     value === "kitchen" ||
     value === "cashier"
+  );
+}
+
+export function isAreaPermission(value: string): value is AreaPermission {
+  return (
+    value === "employee" || value === "kitchen" || value === "cashier"
   );
 }
 
@@ -877,6 +973,269 @@ export function checkRolePasscode(
   const expected = passcodes[role]?.trim() ?? "";
   if (!expected) return false;
   return expected === code.trim();
+}
+
+/** Active people under a home role card (Owner always included when role=owner). */
+export function peopleForPrimaryRole(
+  people: LoginPerson[],
+  role: AuthRole,
+): LoginPerson[] {
+  return people.filter(
+    (p) => p.active && p.primaryRole === role && (role === "owner" || p.id !== "st-owner"),
+  );
+}
+
+/** Home card subtitle — names from store, not hardcoded only. */
+export function homeCardNames(
+  people: LoginPerson[],
+  role: AuthRole,
+): string {
+  const list = peopleForPrimaryRole(people, role);
+  if (role === "owner") {
+    const owner =
+      people.find((p) => p.id === "st-owner" || p.primaryRole === "owner") ??
+      seedLoginPeople[0];
+    return owner?.name ?? "Milan Lopchan";
+  }
+  if (!list.length) return "No one assigned";
+  return list.map((p) => p.name).join(" · ");
+}
+
+export function normalizePermissions(
+  raw: AreaPermission[] | undefined,
+  primaryRole: AuthRole,
+): AreaPermission[] {
+  if (primaryRole === "owner") return [...ALL_AREA_PERMISSIONS];
+  const cleaned = (raw ?? [])
+    .filter(isAreaPermission)
+    .filter((v, i, arr) => arr.indexOf(v) === i);
+  if (!cleaned.length) return defaultPermissionsForRole(primaryRole);
+  return cleaned;
+}
+
+export function normalizeLoginPerson(
+  raw: Partial<LoginPerson> & { id: string },
+  fallback?: LoginPerson,
+): LoginPerson {
+  const primaryRole: AuthRole = isAuthRole(raw.primaryRole ?? "")
+    ? (raw.primaryRole as AuthRole)
+    : (fallback?.primaryRole ?? "staff");
+  const isOwner =
+    raw.id === "st-owner" || primaryRole === "owner" || fallback?.id === "st-owner";
+  return {
+    id: raw.id,
+    name:
+      isOwner
+        ? "Milan Lopchan"
+        : (raw.name?.trim() || fallback?.name || "Staff"),
+    primaryRole: isOwner ? "owner" : primaryRole,
+    permissions: isOwner
+      ? [...ALL_AREA_PERMISSIONS]
+      : normalizePermissions(raw.permissions, primaryRole),
+    passcode: isOwner ? "" : (raw.passcode ?? fallback?.passcode ?? "").trim(),
+    active: isOwner ? true : raw.active !== false,
+  };
+}
+
+/** Merge saved people with seed; migrate legacy rolePasscodes onto seeds. */
+export function mergeLoginPeople(
+  saved: LoginPerson[] | undefined,
+  legacyPasscodes?: Partial<RolePasscodes>,
+): LoginPerson[] {
+  const seed = seedLoginPeople.map((p) => ({ ...p, permissions: [...p.permissions] }));
+  if (!saved?.length) {
+    return seed.map((p) => {
+      if (p.primaryRole === "owner") return p;
+      const fromRole =
+        p.primaryRole === "staff"
+          ? legacyPasscodes?.staff
+          : p.primaryRole === "kitchen"
+            ? legacyPasscodes?.kitchen
+            : legacyPasscodes?.cashier;
+      return {
+        ...p,
+        passcode: fromRole?.trim() ? fromRole.trim() : "",
+      };
+    });
+  }
+
+  const byId = new Map(saved.map((p) => [p.id, p]));
+  const merged: LoginPerson[] = [];
+
+  // Owner always first and unrestricted
+  const ownerSaved = saved.find((p) => p.id === "st-owner" || p.primaryRole === "owner");
+  merged.push(
+    normalizeLoginPerson(
+      { ...(ownerSaved ?? seed[0]), id: "st-owner", primaryRole: "owner" },
+      seed[0],
+    ),
+  );
+
+  for (const s of seed) {
+    if (s.id === "st-owner") continue;
+    const hit = byId.get(s.id);
+    if (hit) {
+      merged.push(normalizeLoginPerson(hit, s));
+      byId.delete(s.id);
+    } else if (!saved.some((p) => p.primaryRole === s.primaryRole && p.id !== "st-owner")) {
+      // Soft-refresh: restore missing seed person for that role if none remain
+      const pass =
+        s.primaryRole === "staff"
+          ? legacyPasscodes?.staff
+          : s.primaryRole === "kitchen"
+            ? legacyPasscodes?.kitchen
+            : legacyPasscodes?.cashier;
+      merged.push({
+        ...s,
+        passcode: pass?.trim() ? pass.trim() : "",
+      });
+    }
+  }
+
+  for (const extra of byId.values()) {
+    if (extra.id === "st-owner" || extra.primaryRole === "owner") continue;
+    merged.push(normalizeLoginPerson(extra));
+  }
+
+  return merged;
+}
+
+export function personPasscodeIsSet(person: LoginPerson): boolean {
+  if (person.primaryRole === "owner" || person.id === "st-owner") return true;
+  return Boolean(person.passcode.trim());
+}
+
+export function checkPersonPasscode(
+  person: LoginPerson,
+  code: string,
+): boolean {
+  if (person.primaryRole === "owner" || person.id === "st-owner") return true;
+  const expected = person.passcode.trim();
+  if (!expected) return false;
+  return expected === code.trim();
+}
+
+export function sessionForPerson(person: LoginPerson): AuthSession {
+  const isOwner = person.id === "st-owner" || person.primaryRole === "owner";
+  return {
+    role: isOwner ? "owner" : person.primaryRole,
+    staffId: person.id,
+    displayName: isOwner ? "Milan Lopchan" : person.name,
+    permissions: isOwner
+      ? [...ALL_AREA_PERMISSIONS]
+      : normalizePermissions(person.permissions, person.primaryRole),
+  };
+}
+
+/** First home for a session based on permissions / primary role. */
+export function homeForSession(session: AuthSession): string {
+  if (session.role === "owner") return ROLE_HOME.owner;
+  const order: AreaPermission[] = [
+    session.role === "staff"
+      ? "employee"
+      : session.role === "kitchen"
+        ? "kitchen"
+        : "cashier",
+    ...ALL_AREA_PERMISSIONS,
+  ];
+  const seen = new Set<AreaPermission>();
+  for (const area of order) {
+    if (seen.has(area)) continue;
+    seen.add(area);
+    if (session.permissions.includes(area)) return AREA_HOME[area];
+  }
+  return ROLE_HOME[session.role];
+}
+
+/**
+ * Cookie payload: `v2|role|staffId|employee,kitchen`
+ * Legacy plain role strings still decode.
+ */
+export function encodeSessionCookie(session: AuthSession): string {
+  const perms =
+    session.role === "owner"
+      ? "*"
+      : session.permissions.join(",") || defaultPermissionsForRole(session.role).join(",");
+  return `v2|${session.role}|${session.staffId}|${perms}`;
+}
+
+export function decodeSessionCookie(
+  raw: string,
+): AuthSession | null {
+  const value = raw.trim();
+  if (!value) return null;
+  if (isAuthRole(value)) {
+    // Legacy role-only cookie
+    const profile = roleProfiles.find((d) => d.role === value);
+    return {
+      role: value,
+      staffId: profile?.staffId ?? `legacy-${value}`,
+      displayName: profile?.displayName ?? value,
+      permissions: defaultPermissionsForRole(value),
+    };
+  }
+  if (!value.startsWith("v2|")) return null;
+  const parts = value.split("|");
+  if (parts.length < 4) return null;
+  const role = parts[1];
+  const staffId = parts[2];
+  const permRaw = parts.slice(3).join("|");
+  if (!isAuthRole(role) || !staffId) return null;
+  const permissions =
+    role === "owner" || permRaw === "*"
+      ? [...ALL_AREA_PERMISSIONS]
+      : permRaw
+          .split(",")
+          .map((p) => p.trim())
+          .filter(isAreaPermission);
+  return {
+    role,
+    staffId,
+    displayName:
+      role === "owner" || staffId === "st-owner"
+        ? "Milan Lopchan"
+        : staffId,
+    permissions:
+      permissions.length > 0
+        ? permissions
+        : defaultPermissionsForRole(role),
+  };
+}
+
+/** Area required for a protected path (admin = Owner only). */
+export function areaForPath(
+  pathname: string,
+): "admin" | AreaPermission | null {
+  if (pathname.startsWith("/admin") || pathname.startsWith("/dashboard")) {
+    return "admin";
+  }
+  if (pathname.startsWith("/cashier") || pathname.startsWith("/demo")) {
+    return "cashier";
+  }
+  if (
+    pathname.startsWith("/employee") ||
+    pathname.startsWith("/order") ||
+    pathname.startsWith("/staff") ||
+    pathname.startsWith("/menu") ||
+    pathname.startsWith("/table")
+  ) {
+    return "employee";
+  }
+  if (pathname.startsWith("/kitchen")) {
+    return "kitchen";
+  }
+  return null;
+}
+
+export function sessionCanAccessPath(
+  session: AuthSession,
+  pathname: string,
+): boolean {
+  if (session.role === "owner") return true;
+  const area = areaForPath(pathname);
+  if (!area) return true;
+  if (area === "admin") return false;
+  return session.permissions.includes(area);
 }
 
 export const OPS_TODAY = "2026-11-28";
@@ -1247,6 +1606,8 @@ export type OpsState = {
   expenses: Expense[];
   vendors: Vendor[];
   staff: StaffMember[];
+  /** Owner-managed login people + permissions (Manage Staff). */
+  loginPeople: LoginPerson[];
   attendance: AttendanceRecord[];
   dayClose: DayClose;
   dayHistory: DayRecord[];
@@ -2091,6 +2452,7 @@ export function createSeedState(): OpsState {
     ),
     vendors: structuredClone(seedVendors),
     staff: structuredClone(seedStaff),
+    loginPeople: structuredClone(seedLoginPeople),
     attendance: structuredClone(seedAttendance),
     dayClose: buildSeedDayClose(),
     dayHistory: structuredClone(seedDayHistory),
@@ -2124,34 +2486,25 @@ export function sessionForRole(role: AuthRole): AuthSession | null {
     role: hit.role,
     staffId: hit.staffId,
     displayName: hit.displayName,
+    permissions: defaultPermissionsForRole(hit.role),
   };
 }
 
 /**
- * Strict RBAC:
+ * Strict RBAC (role-only legacy):
  * Owner → all · Staff → staff/order routes · Kitchen → /kitchen · Cashier → /cashier
+ * Prefer sessionCanAccessPath when permissions are available.
  */
 export function canAccessPath(role: AuthRole, pathname: string): boolean {
-  if (role === "owner") return true;
-  if (pathname.startsWith("/admin") || pathname.startsWith("/dashboard")) {
-    return false;
-  }
-  if (pathname.startsWith("/cashier") || pathname.startsWith("/demo")) {
-    return role === "cashier";
-  }
-  if (
-    pathname.startsWith("/employee") ||
-    pathname.startsWith("/order") ||
-    pathname.startsWith("/staff") ||
-    pathname.startsWith("/menu") ||
-    pathname.startsWith("/table")
-  ) {
-    return role === "staff";
-  }
-  if (pathname.startsWith("/kitchen")) {
-    return role === "kitchen";
-  }
-  return true;
+  return sessionCanAccessPath(
+    {
+      role,
+      staffId: "",
+      displayName: "",
+      permissions: defaultPermissionsForRole(role),
+    },
+    pathname,
+  );
 }
 
 export function minutesBetween(a: string, b: string): number {
