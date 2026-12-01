@@ -36,11 +36,13 @@ const labels: Record<AuthRole, string> = {
 };
 
 export default function LoginPage() {
-  const { enterAs, state, ready } = useOps();
+  const { enterAs, logout, state, ready } = useOps();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [splashDismissed, setSplashDismissed] = useState(false);
   const navigating = useRef(false);
+  /** Blocks auto-continue into a role after history-back / bfcache restore. */
+  const historyReturn = useRef(false);
 
   // Derive splash from ready + session + sessionStorage — no effect setState.
   const showSplash =
@@ -49,12 +51,43 @@ export default function LoginPage() {
     !splashDismissed &&
     !hasSeenSplash();
 
+  // iOS edge-swipe / bfcache restores this page with navigating/busy stuck true
+  // and a leftover role session — role taps no-op until force-quit. Clear that.
   useEffect(() => {
-    if (!ready || !state.session || navigating.current) return;
+    function unlockRolePicker() {
+      historyReturn.current = true;
+      navigating.current = false;
+      setBusy(false);
+      setError("");
+      void logout();
+    }
+
+    function onPageShow(e: PageTransitionEvent) {
+      if (e.persisted) unlockRolePicker();
+    }
+
+    function onPopState() {
+      unlockRolePicker();
+    }
+
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("popstate", onPopState);
+    };
+  }, [logout]);
+
+  // Fresh visit to `/` with an existing session → continue into that role.
+  // Skip after history-back so the role picker stays usable.
+  useEffect(() => {
+    if (!ready || !state.session || navigating.current || historyReturn.current) {
+      return;
+    }
     navigating.current = true;
     const href = roleHome[state.session.role];
     void enterAs(state.session.role).finally(() => {
-      window.location.assign(href);
+      window.location.replace(href);
     });
   }, [ready, state.session, enterAs]);
 
@@ -63,6 +96,7 @@ export default function LoginPage() {
     setBusy(true);
     setError("");
     navigating.current = true;
+    historyReturn.current = false;
     try {
       const ok = await enterAs(role);
       if (!ok) {
@@ -71,7 +105,8 @@ export default function LoginPage() {
         setError("Could not start session — try again");
         return;
       }
-      window.location.assign(roleHome[role]);
+      // Replace history so edge-swipe back does not revive a half-session `/`.
+      window.location.replace(roleHome[role]);
     } catch {
       navigating.current = false;
       setBusy(false);

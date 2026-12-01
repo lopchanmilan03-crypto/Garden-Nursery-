@@ -787,13 +787,24 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   }, [commitState]);
 
   const logout = useCallback(async () => {
+    // Clear client session first so role UI unlocks even if cookie DELETE is slow
+    // (iOS back-swipe / bfcache can otherwise leave a half-session zombie).
+    const cleared = { ...stateRef.current, session: null };
+    commitState(cleared);
     try {
-      await fetch("/api/session", { method: "DELETE" });
+      writeOpsToStorage(cleared);
     } catch {
       /* ignore */
     }
-    patch((s) => ({ ...s, session: null }));
-  }, [patch]);
+    try {
+      await fetch("/api/session", {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+    } catch {
+      /* cookie is best-effort */
+    }
+  }, [commitState]);
 
   const setRole = useCallback(
     (role: Role) => patch((s) => ({ ...s, role })),
