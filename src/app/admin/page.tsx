@@ -5,12 +5,19 @@ import { memo, startTransition, useMemo, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
 import { BrandMark } from "@/components/brand-mark";
 import { CostTargetsDashCard } from "@/components/cost-targets-dash-card";
+import {
+  CustomerReceipt,
+  type CustomerReceiptData,
+} from "@/components/customer-receipt";
 import { PhoneNav, PhoneShell, type NavTab } from "@/components/phone-nav";
 import { SoftNumberInput } from "@/components/soft-number-input";
 import {
   OPS_TODAY,
   attendanceLabel,
+  kathmanduDate,
+  kathmanduTime,
   majorExpenseCategoryIds,
+  orderBillBreakdown,
   seedWeekSeries,
   stockAlertLevel,
   type PayMethod,
@@ -92,7 +99,7 @@ function AdminInner() {
     categoryId: "exp-rent",
     vendorId: "",
   });
-  const [billSummary, setBillSummary] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<CustomerReceiptData | null>(null);
 
   const openBills = useMemo(
     () =>
@@ -577,19 +584,22 @@ function AdminInner() {
                           type="button"
                           className="flex min-h-12 items-center justify-center rounded-xl bg-[var(--garden-fog)] text-sm font-semibold"
                           onClick={() =>
-                            setBillSummary(
-                              [
-                                "Garden Restaurant",
-                                "————————",
-                                order.table ?? "Walk-in",
-                                ...order.items,
-                                `Total ${formatNpr(due)}`,
-                                `VAT ${state.settings.vatEnabled ? state.settings.vatPercent + "%" : "off"}`,
-                              ].join("\n"),
-                            )
+                            setReceipt({
+                              orderId: order.id,
+                              table: order.table,
+                              guest: order.guest,
+                              bill: orderBillBreakdown(
+                                order,
+                                state.menuItems,
+                                state.settings,
+                              ),
+                              paid: false,
+                              date: kathmanduDate(),
+                              time: kathmanduTime(),
+                            })
                           }
                         >
-                          Summary
+                          Customer bill
                         </button>
                         <button
                           type="button"
@@ -611,6 +621,20 @@ function AdminInner() {
                           onClick={() => {
                             settleBill(order.id, payMethod, 0);
                             setPayFor(null);
+                            setReceipt({
+                              orderId: order.id,
+                              table: order.table,
+                              guest: order.guest,
+                              bill: orderBillBreakdown(
+                                order,
+                                state.menuItems,
+                                state.settings,
+                              ),
+                              paid: true,
+                              payMethod,
+                              date: kathmanduDate(),
+                              time: kathmanduTime(),
+                            });
                           }}
                         >
                           Confirm {formatNpr(due)}
@@ -621,25 +645,12 @@ function AdminInner() {
                 );
               })
             )}
-            {billSummary && (
-              <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4">
-                <div className="w-full max-w-md rounded-3xl bg-white p-5">
-                  <p className="font-semibold text-[var(--garden-deep)]">
-                    Print-style summary
-                  </p>
-                  <pre className="mt-3 whitespace-pre-wrap rounded-2xl bg-[var(--garden-fog)] p-4 font-mono text-xs leading-relaxed">
-                    {billSummary}
-                  </pre>
-                  <button
-                    type="button"
-                    className="mt-4 flex min-h-12 w-full items-center justify-center rounded-2xl bg-[var(--garden-deep)] text-sm font-semibold text-white"
-                    onClick={() => setBillSummary(null)}
-                  >
-                    Close
-                  </button>
-                </div>
-              </div>
-            )}
+            {receipt ? (
+              <CustomerReceipt
+                data={receipt}
+                onClose={() => setReceipt(null)}
+              />
+            ) : null}
           </>
         )}
 
@@ -978,19 +989,14 @@ function AdminInner() {
                 </button>
               ))}
             </div>
-            <label className="flex items-center justify-between rounded-2xl bg-white px-4 py-4 ring-1 ring-[var(--garden-leaf)]/10">
-              <span className="text-sm font-medium">
-                VAT {state.settings.vatPercent}%
-              </span>
-              <input
-                type="checkbox"
-                checked={state.settings.vatEnabled}
-                onChange={(e) =>
-                  updateSettings({ vatEnabled: e.target.checked })
-                }
-                className="h-5 w-5"
-              />
-            </label>
+            <div className="rounded-2xl bg-white px-4 py-4 ring-1 ring-[var(--garden-leaf)]/10">
+              <p className="text-sm font-medium text-[var(--garden-deep)]">
+                Bills use menu prices
+              </p>
+              <p className="mt-1 text-xs text-[var(--garden-ink)]/50">
+                No VAT added — total equals item subtotal (plus tip if any).
+              </p>
+            </div>
             <div className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
               <p className="font-semibold text-[var(--garden-deep)]">
                 Auto day-close

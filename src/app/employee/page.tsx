@@ -3,11 +3,18 @@
 import { useMemo, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
 import { BrandMark } from "@/components/brand-mark";
+import {
+  CustomerReceipt,
+  type CustomerReceiptData,
+} from "@/components/customer-receipt";
 import { PhoneNav, PhoneShell, type NavTab } from "@/components/phone-nav";
 import {
   OPS_TODAY,
   attendanceLabel,
+  kathmanduDate,
+  kathmanduTime,
   menuCategories,
+  orderBillBreakdown,
   stockAlertLevel,
   type PayMethod,
 } from "@/lib/demo-data";
@@ -46,6 +53,7 @@ function EmployeeInner() {
   const [payMethod, setPayMethod] = useState<PayMethod>("cash");
   const [paid, setPaid] = useState(false);
   const [payFor, setPayFor] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<CustomerReceiptData | null>(null);
 
   const staffId = state.session?.staffId ?? "st-sita";
   /** Owner (and Cashier on /cashier) settle — Staff takes orders only. */
@@ -559,38 +567,84 @@ function EmployeeInner() {
                         {formatNpr(due)}
                       </p>
                     </div>
-                    {canCollectPay ? (
-                      !open ? (
-                        <button
-                          type="button"
-                          className="mt-4 flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-deep)] text-base font-semibold text-white"
-                          onClick={() => setPayFor(order.id)}
-                        >
-                          Take payment
-                        </button>
-                      ) : (
-                        <div className="mt-3 space-y-2">
-                          <PayMethods
-                            value={payMethod}
-                            onChange={setPayMethod}
-                          />
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        className="flex min-h-12 items-center justify-center rounded-xl bg-[var(--garden-fog)] text-sm font-semibold text-[var(--garden-deep)]"
+                        onClick={() =>
+                          setReceipt({
+                            orderId: order.id,
+                            table: order.table,
+                            guest: order.guest,
+                            bill: orderBillBreakdown(
+                              order,
+                              state.menuItems,
+                              state.settings,
+                            ),
+                            paid: false,
+                            date: kathmanduDate(),
+                            time: kathmanduTime(),
+                          })
+                        }
+                      >
+                        Customer bill
+                      </button>
+                      {canCollectPay ? (
+                        !open ? (
                           <button
                             type="button"
-                            className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-gold)] text-base font-semibold text-[var(--garden-deep)]"
-                            onClick={() => {
-                              settleBill(order.id, payMethod, 0);
-                              setPayFor(null);
-                            }}
+                            className="flex min-h-12 items-center justify-center rounded-xl bg-[var(--garden-deep)] text-sm font-semibold text-white"
+                            onClick={() => setPayFor(order.id)}
                           >
-                            Confirm {formatNpr(due)}
+                            Take payment
                           </button>
-                        </div>
-                      )
-                    ) : (
-                      <p className="mt-3 text-center text-sm text-[var(--garden-ink)]/50">
-                        Cashier settles
-                      </p>
-                    )}
+                        ) : (
+                          <button
+                            type="button"
+                            className="flex min-h-12 items-center justify-center rounded-xl bg-[var(--garden-fog)] text-sm font-semibold text-[var(--garden-leaf)]"
+                            onClick={() => setPayFor(null)}
+                          >
+                            Cancel
+                          </button>
+                        )
+                      ) : (
+                        <p className="flex min-h-12 items-center justify-center text-center text-xs text-[var(--garden-ink)]/50">
+                          Cashier settles
+                        </p>
+                      )}
+                    </div>
+                    {canCollectPay && open ? (
+                      <div className="mt-3 space-y-2">
+                        <PayMethods
+                          value={payMethod}
+                          onChange={setPayMethod}
+                        />
+                        <button
+                          type="button"
+                          className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-gold)] text-base font-semibold text-[var(--garden-deep)]"
+                          onClick={() => {
+                            settleBill(order.id, payMethod, 0);
+                            setPayFor(null);
+                            setReceipt({
+                              orderId: order.id,
+                              table: order.table,
+                              guest: order.guest,
+                              bill: orderBillBreakdown(
+                                order,
+                                state.menuItems,
+                                state.settings,
+                              ),
+                              paid: true,
+                              payMethod,
+                              date: kathmanduDate(),
+                              time: kathmanduTime(),
+                            });
+                          }}
+                        >
+                          Confirm {formatNpr(due)}
+                        </button>
+                      </div>
+                    ) : null}
                   </article>
                 );
               })
@@ -598,6 +652,10 @@ function EmployeeInner() {
           </section>
         )}
       </div>
+
+      {receipt ? (
+        <CustomerReceipt data={receipt} onClose={() => setReceipt(null)} />
+      ) : null}
     </PhoneShell>
   );
 }
