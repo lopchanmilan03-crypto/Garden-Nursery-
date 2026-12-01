@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  startTransition,
   useEffect,
   useRef,
   useState,
@@ -11,14 +10,13 @@ import {
 /** Longer than a keystroke burst so Cost/Expenses typing does not thrash ops. */
 const COMMIT_MS = 320;
 
-function commitSoft(n: number, onCommit: (n: number) => void) {
-  // Keep the input responsive; metrics/storage catch up in a transition.
-  startTransition(() => onCommit(n));
-}
-
 /**
  * Number field that allows empty while typing; empty → 0 on blur.
  * Debounces commits while typing so Dash/metrics stay live without thrashing.
+ *
+ * Note: do not wrap onCommit in startTransition — ops-store commitState uses
+ * absolute setState snapshots; a deferred transition can clobber later urgent
+ * updates (settle, day-close, hydrate).
  */
 export function SoftNumberInput({
   value,
@@ -52,8 +50,7 @@ export function SoftNumberInput({
     timer.current = null;
     const next = pending.current;
     pending.current = null;
-    // Hide/unmount must land in stateRef before OpsProvider’s sync flush —
-    // call onCommit directly (not startTransition).
+    // Hide/unmount must land in stateRef before OpsProvider’s sync flush.
     if (next != null) onCommitRef.current(next);
   }
 
@@ -65,9 +62,11 @@ export function SoftNumberInput({
       if (document.visibilityState === "hidden") flushPending();
     }
     window.addEventListener("pagehide", flushPending, true);
+    window.addEventListener("beforeunload", flushPending, true);
     document.addEventListener("visibilitychange", onHide, true);
     return () => {
       window.removeEventListener("pagehide", flushPending, true);
+      window.removeEventListener("beforeunload", flushPending, true);
       document.removeEventListener("visibilitychange", onHide, true);
       flushPending();
     };
@@ -80,7 +79,7 @@ export function SoftNumberInput({
       timer.current = null;
       const next = pending.current;
       pending.current = null;
-      if (next != null) commitSoft(next, onCommitRef.current);
+      if (next != null) onCommitRef.current(next);
     }, COMMIT_MS);
   }
 
@@ -88,7 +87,7 @@ export function SoftNumberInput({
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     pending.current = null;
-    commitSoft(n, onCommitRef.current);
+    onCommitRef.current(n);
   }
 
   return (
