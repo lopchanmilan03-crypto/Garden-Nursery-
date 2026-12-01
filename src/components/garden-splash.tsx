@@ -6,8 +6,9 @@ import { BrandMark } from "@/components/brand-mark";
 import { restaurant } from "@/lib/demo-data";
 import { cn } from "@/lib/utils";
 
-const SPLASH_MS = 1800;
-const EXIT_MS = 380;
+/** Keep cold-open short — long splash felt like a hung phone boot. */
+const SPLASH_MS = 900;
+const EXIT_MS = 280;
 export const SPLASH_SESSION_KEY = "garden-splash-seen";
 
 function subscribeNoop() {
@@ -109,7 +110,8 @@ export function GardenSplash({ onDone }: GardenSplashProps) {
         <div className="garden-splash__mark-wrap relative">
           <span className="garden-splash__shimmer" aria-hidden />
           <BrandMark
-            size={200}
+            // ≤160 uses garden-mark-128.png (~21KB) instead of 285KB master.
+            size={128}
             priority
             decorative={false}
             className="garden-splash__mark shadow-[0_16px_48px_rgba(15,46,31,0.28)]"

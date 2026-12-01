@@ -4,6 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -118,6 +119,33 @@ function clearLegacyOpsKeys() {
 
 function writeOpsToStorage(state: OpsState) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+/** Persist off the critical path when the browser allows it. */
+function schedulePersist(write: () => void): number {
+  const ric = (
+    window as Window & {
+      requestIdleCallback?: (
+        cb: () => void,
+        opts?: { timeout: number },
+      ) => number;
+    }
+  ).requestIdleCallback;
+  if (typeof ric === "function") {
+    return ric(() => write(), { timeout: 700 });
+  }
+  return window.setTimeout(write, 450);
+}
+
+function cancelScheduledPersist(id: number) {
+  const cancelRic = (
+    window as Window & { cancelIdleCallback?: (id: number) => void }
+  ).cancelIdleCallback;
+  if (typeof cancelRic === "function") {
+    cancelRic(id);
+    return;
+  }
+  window.clearTimeout(id);
 }
 
 /**
@@ -346,8 +374,15 @@ function mergeSeedDishRecipes(
   return [...byId.values()];
 }
 
+/** One seed baseline for migrate/merge — avoids double structuredClone on hydrate. */
+let mergeSeedCache: OpsState | null = null;
+function mergeSeedBaseline(): OpsState {
+  if (!mergeSeedCache) mergeSeedCache = createSeedState();
+  return mergeSeedCache;
+}
+
 function mergeState(parsed: Partial<OpsState>): OpsState {
-  const seed = createSeedState();
+  const seed = mergeSeedBaseline();
   const baseMenu = parsed.menuItems?.length ? parsed.menuItems : seed.menuItems;
   // Soft-refresh: bring in new seed drinks / price updates for known ids
   const syncedMenu = mergeMissingSeedMenu(baseMenu, seed.menuItems).map(
@@ -488,7 +523,10 @@ function sanitizeSession(
 }
 
 export function OpsProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<OpsState>(() => createSeedState());
+  // Clone the shared merge baseline once — avoid a second full seed build.
+  const [state, setState] = useState<OpsState>(() =>
+    structuredClone(mergeSeedBaseline()),
+  );
   const [ready, setReady] = useState(false);
   const stateRef = useRef(state);
   const readyRef = useRef(false);
@@ -536,13 +574,14 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     setReady(true);
   }, [commitState]);
 
-  // Debounce persistence — SoftNumberInput / live Dash edits fire often.
+  // Debounce + idle persistence — SoftNumberInput / live Dash edits fire often.
+  // Avoid stringify-blocking the main thread on every keystroke commit.
   useEffect(() => {
     if (!ready) return;
-    const id = window.setTimeout(() => {
+    const id = schedulePersist(() => {
       persistNow();
-    }, 200);
-    return () => window.clearTimeout(id);
+    });
+    return () => cancelScheduledPersist(id);
   }, [state, ready, persistNow]);
 
   useEffect(() => {
@@ -814,19 +853,46 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           }
           return next;
         });
-        return {
-          ...s,
-          monthlyOverheads,
-          expenses: syncOverheadExpenses(
-            s.expenses,
-            monthlyOverheads,
-            s.dayClose.date,
-            s.costTargets.shopName,
-          ),
-        };
+        // Live Dash kharcha reads monthlyOverheads directly — defer the
+        // expenses[] rebuild so SoftNumberInput typing stays snappy.
+        return { ...s, monthlyOverheads };
       }),
     [patch],
   );
+
+  // Fold overhead edits into Expenses tab rows after typing settles.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(() => {
+      setState((prev) => {
+        const expenses = syncOverheadExpenses(
+          prev.expenses,
+          prev.monthlyOverheads,
+          prev.dayClose.date,
+          prev.costTargets.shopName,
+        );
+        if (expenses === prev.expenses) return prev;
+        // Cheap equality: same length + matching oh ids/amounts
+        const prevOh = prev.expenses.filter((e) => isOverheadExpenseId(e.id));
+        const nextOh = expenses.filter((e) => isOverheadExpenseId(e.id));
+        if (
+          prevOh.length === nextOh.length &&
+          prevOh.every(
+            (e, i) =>
+              e.id === nextOh[i]?.id &&
+              e.amount === nextOh[i]?.amount &&
+              e.label === nextOh[i]?.label,
+          )
+        ) {
+          return prev;
+        }
+        const next = { ...prev, expenses };
+        stateRef.current = next;
+        return next;
+      });
+    }, 360);
+    return () => window.clearTimeout(id);
+  }, [ready, state.monthlyOverheads, state.dayClose.date, state.costTargets.shopName]);
 
   const updateIngredientPack = useCallback(
     (id: string, packPatch: Partial<IngredientPack>) =>
@@ -1605,7 +1671,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
 
   const resetDemo = useCallback(() => {
     const session = stateRef.current.session;
-    const next = { ...createSeedState(), session };
+    const next = { ...structuredClone(mergeSeedBaseline()), session };
     try {
       clearLegacyOpsKeys();
       writeOpsToStorage(next);
@@ -1620,6 +1686,9 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       orderPayableTotal(order, state.menuItems, state.settings),
     [state.menuItems, state.settings],
   );
+
+  // Cheap live chips stay eager; heavy Cost/Reports rows defer while typing.
+  const deferredState = useDeferredValue(state);
 
   const liveMetrics = useMemo(() => {
     const sale = todaySale(state.orders, state.menuItems, state.settings);
@@ -1671,61 +1740,73 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     state.costTargets,
   ]);
 
+  const deferredSale = useMemo(() => {
+    if (deferredState === state) return liveMetrics.sale;
+    return todaySale(
+      deferredState.orders,
+      deferredState.menuItems,
+      deferredState.settings,
+    );
+  }, [deferredState, state, liveMetrics.sale]);
+
   const costMetrics = useMemo(() => {
-    const monthlyOh = state.monthlyOverheads.reduce(
+    const monthlyOh = deferredState.monthlyOverheads.reduce(
       (s, o) => s + overheadLineAmount(o),
       0,
     );
     const volumeEst = estimateMonthlyDishVolume({
-      orders: state.orders,
-      dayHistory: state.dayHistory,
-      menu: state.menuItems,
-      mtdSalesSeed: state.costTargets.mtdSalesSeed,
+      orders: deferredState.orders,
+      dayHistory: deferredState.dayHistory,
+      menu: deferredState.menuItems,
+      mtdSalesSeed: deferredState.costTargets.mtdSalesSeed,
       // Seed already includes today once the ops day is closed.
-      todaySales: state.dayClose.closed ? 0 : liveMetrics.sale,
+      todaySales: deferredState.dayClose.closed ? 0 : deferredSale,
       monthlyOverhead: monthlyOh,
     });
     const overhead = {
-      ...overheadSummary(state.monthlyOverheads, volumeEst.volume),
+      ...overheadSummary(deferredState.monthlyOverheads, volumeEst.volume),
       volumeSource: volumeEst.source,
       volumeRaw: volumeEst.raw,
     };
     return {
       overhead,
       dishCosts: buildDishCostRows(
-        state.menuItems,
-        state.ingredientPacks,
-        state.dishCostRecipes,
+        deferredState.menuItems,
+        deferredState.ingredientPacks,
+        deferredState.dishCostRecipes,
         overhead.perUnit,
         overhead.monthly,
       ),
     };
   }, [
-    state.orders,
-    state.dayHistory,
-    state.menuItems,
-    state.costTargets.mtdSalesSeed,
-    state.dayClose.closed,
-    state.monthlyOverheads,
-    state.ingredientPacks,
-    state.dishCostRecipes,
-    liveMetrics.sale,
+    deferredState.orders,
+    deferredState.dayHistory,
+    deferredState.menuItems,
+    deferredState.costTargets.mtdSalesSeed,
+    deferredState.dayClose.closed,
+    deferredState.monthlyOverheads,
+    deferredState.ingredientPacks,
+    deferredState.dishCostRecipes,
+    deferredSale,
   ]);
 
   const reportMetrics = useMemo(
     () => ({
-      topSellers: topSellers(state.orders, state.menuItems),
+      topSellers: topSellers(deferredState.orders, deferredState.menuItems),
       expenseHotspots: expenseHotspots(
-        state.expenses,
-        state.expenseCategories,
+        deferredState.expenses,
+        deferredState.expenseCategories,
       ),
-      profitByProduct: profitByProduct(state.orders, state.menuItems),
+      profitByProduct: profitByProduct(
+        deferredState.orders,
+        deferredState.menuItems,
+      ),
     }),
     [
-      state.orders,
-      state.menuItems,
-      state.expenses,
-      state.expenseCategories,
+      deferredState.orders,
+      deferredState.menuItems,
+      deferredState.expenses,
+      deferredState.expenseCategories,
     ],
   );
 
