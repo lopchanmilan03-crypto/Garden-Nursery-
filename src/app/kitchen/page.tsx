@@ -131,18 +131,25 @@ function KitchenInner() {
                   </span>
                 </div>
                 <ul className="mt-3 space-y-1 border-t border-[var(--garden-leaf)]/10 pt-3 text-sm">
-                  {ticket.lines.map((line, i) => (
-                    <li
-                      key={`${line.menuItemId}-${i}`}
-                      className="flex justify-between gap-2"
-                    >
-                      <span>{line.name}</span>
-                      <span className="tabular-nums font-medium">
-                        ×{line.qty}
-                      </span>
-                    </li>
-                  ))}
+                  {ticket.lines
+                    .filter((line) => !line.voided)
+                    .map((line, i) => (
+                      <li
+                        key={`${line.menuItemId}-${i}`}
+                        className="flex justify-between gap-2"
+                      >
+                        <span>{line.name}</span>
+                        <span className="tabular-nums font-medium">
+                          ×{line.qty}
+                        </span>
+                      </li>
+                    ))}
                 </ul>
+                {ticket.notes ? (
+                  <p className="mt-2 text-xs font-medium text-amber-900">
+                    {ticket.notes}
+                  </p>
+                ) : null}
                 <p className="mt-2 text-xs text-[var(--garden-ink)]/45">
                   {formatNpr(ticket.total)}
                 </p>
