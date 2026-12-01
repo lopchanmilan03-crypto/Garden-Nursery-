@@ -185,7 +185,6 @@ export function CustomerReceipt({
     }
   }, [data]);
 
-  const canConnect = Boolean(caps?.bluetooth || caps?.serial);
   const connectLabel = preferred
     ? `Printer · ${preferred.name}`
     : "Connect printer";
