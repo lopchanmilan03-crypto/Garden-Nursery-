@@ -1,6 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import {
+  SEED_TABLE_IDS,
+  tableIsBusy,
+  tableShortLabel,
+} from "@/lib/demo-data";
 import { useOps } from "@/lib/ops-store";
 import { cn } from "@/lib/utils";
 
@@ -37,7 +42,7 @@ export function TablesPanel() {
           Tables
         </h2>
         <p className="mt-1 text-sm text-[var(--garden-ink)]/55">
-          Floor seats for Staff Order · Walk-in stays separate
+          Floor seats for Staff Order · delete custom only (T1–T6 stay)
         </p>
       </div>
 
@@ -75,11 +80,10 @@ export function TablesPanel() {
 
       <ul className="space-y-2">
         {state.tables.map((t) => {
-          const short = t.label.split(" · ")[0];
-          const busy =
-            t.status === "seated" ||
-            t.status === "ordered" ||
-            Boolean(t.orderId);
+          const short = tableShortLabel(t.label);
+          const seed = SEED_TABLE_IDS.has(t.id);
+          const busy = tableIsBusy(t, state.orders);
+          const canDelete = !seed && !busy;
           return (
             <li
               key={t.id}
@@ -91,32 +95,40 @@ export function TablesPanel() {
                 </p>
                 <p className="text-[11px] text-[var(--garden-ink)]/45">
                   {t.label !== short ? t.label : `${t.seats} seats`} ·{" "}
-                  {t.status}
+                  {seed ? "fixed" : t.status}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const ok = removeTable(t.id);
-                  if (!ok) {
-                    setRemoveHint(
-                      busy
-                        ? `${short} has an open order — clear it first`
-                        : `Could not remove ${short}`,
-                    );
-                    return;
-                  }
-                  setRemoveHint("");
-                }}
-                className={cn(
-                  "min-h-10 rounded-xl px-3 text-xs font-semibold",
-                  busy
-                    ? "text-[var(--garden-ink)]/35"
-                    : "text-red-700",
-                )}
-              >
-                Delete
-              </button>
+              {seed ? (
+                <span className="min-h-10 px-3 text-xs font-semibold text-[var(--garden-ink)]/35">
+                  Fixed
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!canDelete}
+                  onClick={() => {
+                    if (!canDelete) return;
+                    const ok = removeTable(t.id);
+                    if (!ok) {
+                      setRemoveHint(
+                        busy
+                          ? `${short} has an open order — clear it first`
+                          : `Could not remove ${short}`,
+                      );
+                      return;
+                    }
+                    setRemoveHint("");
+                  }}
+                  className={cn(
+                    "min-h-10 rounded-xl px-3 text-xs font-semibold disabled:cursor-not-allowed",
+                    canDelete
+                      ? "text-red-700"
+                      : "text-[var(--garden-ink)]/35",
+                  )}
+                >
+                  Delete
+                </button>
+              )}
             </li>
           );
         })}
