@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { memo, startTransition, useEffect, useMemo, useState } from "react";
+import { memo, startTransition, useMemo, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
 import { BrandMark } from "@/components/brand-mark";
 import { CostTargetsDashCard } from "@/components/cost-targets-dash-card";
@@ -101,9 +101,6 @@ function AdminInner() {
     ready,
   } = useOps();
   const [tab, setTab] = useState<TabId>("dash");
-  function goTab(id: TabId) {
-    startTransition(() => setTab(id));
-  }
   const [payFor, setPayFor] = useState<string | null>(null);
   const [payMethod, setPayMethod] = useState<PayMethod>("cash");
   const [expForm, setExpForm] = useState({
@@ -120,13 +117,15 @@ function AdminInner() {
   const [passcodeDraft, setPasscodeDraft] = useState<RolePasscodes>(savedPasscodes);
   const [passcodeSavedAt, setPasscodeSavedAt] = useState("");
 
-  // After localStorage hydrate (and when reopening More), show saved codes.
-  useEffect(() => {
-    if (!ready || tab !== "more") return;
-    setPasscodeDraft(
-      mergeRolePasscodes(state.settings.rolePasscodes, DEMO_ROLE_PASSCODES),
-    );
-  }, [ready, tab, state.settings.rolePasscodes]);
+  function goTab(id: TabId) {
+    // Sync draft when opening More (avoids setState-in-effect lint).
+    if (id === "more") {
+      setPasscodeDraft(
+        mergeRolePasscodes(state.settings.rolePasscodes, DEMO_ROLE_PASSCODES),
+      );
+    }
+    startTransition(() => setTab(id));
+  }
 
   const openBills = useMemo(
     () =>

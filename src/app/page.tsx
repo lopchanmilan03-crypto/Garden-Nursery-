@@ -136,7 +136,7 @@ export default function LoginPage() {
     if (busy || navigating.current || showSplash) return;
     setError("");
     if (roleRequiresPasscode(role)) {
-      setPendingRole(role as PasscodeRole);
+      setPendingRole(role);
       setPasscode("");
       return;
     }
