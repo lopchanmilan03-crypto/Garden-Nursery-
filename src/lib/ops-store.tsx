@@ -38,7 +38,6 @@ import {
   topSellers,
   ALL_AREA_PERMISSIONS,
   EMPTY_ROLE_PASSCODES,
-  encodeSessionCookie,
   mergeLoginPeople,
   normalizeLoginPerson,
   normalizeRolePasscodes,
@@ -222,8 +221,10 @@ type OpsContextValue = {
   state: OpsState;
   ready: boolean;
   /** @deprecated Prefer enterAsPerson — kept for role resume / fallback. */
-  enterAs: (role: AuthRole) => Promise<boolean>;
-  enterAsPerson: (personId: string) => Promise<boolean>;
+  enterAs: (role: AuthRole, passcode?: string) => Promise<boolean>;
+  enterAsPerson: (personId: string, passcode?: string) => Promise<boolean>;
+  /** Push passcode hashes to signed server credential cookie. */
+  syncCredentials: (opts?: { bootstrap?: boolean }) => Promise<boolean>;
   logout: () => Promise<void>;
   setRole: (role: Role) => void;
   setWaiterName: (name: string) => void;
@@ -906,8 +907,40 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     [commitState],
   );
 
+  const syncCredentials = useCallback(
+    async (opts?: { bootstrap?: boolean }) => {
+      const people = stateRef.current.loginPeople
+        .filter((p) => p.active || p.primaryRole === "owner")
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          primaryRole: p.primaryRole,
+          permissions: p.permissions,
+          passcode: p.passcode,
+        }));
+      try {
+        const res = await fetch("/api/credentials", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            people,
+            bootstrap: Boolean(opts?.bootstrap),
+          }),
+        });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    },
+    [],
+  );
+
   const applySession = useCallback(
-    async (session: AuthSession) => {
+    async (
+      session: AuthSession,
+      opts?: { passcode?: string; refresh?: boolean },
+    ) => {
       const merged = {
         ...stateRef.current,
         session,
@@ -927,19 +960,21 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        await fetch("/api/session", {
+        const body = opts?.refresh
+          ? { refresh: true }
+          : {
+              staffId: session.staffId,
+              passcode: opts?.passcode ?? "",
+            };
+        const res = await fetch("/api/session", {
           method: "POST",
           headers: { "content-type": "application/json" },
           credentials: "same-origin",
-          body: JSON.stringify({
-            role: session.role,
-            staffId: session.staffId,
-            permissions: session.permissions,
-            cookie: encodeSessionCookie(session),
-          }),
+          body: JSON.stringify(body),
         });
+        if (!res.ok) return false;
       } catch {
-        /* cookie is best-effort; client session still set */
+        return false;
       }
       return true;
     },
@@ -947,18 +982,23 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   );
 
   const enterAsPerson = useCallback(
-    async (personId: string) => {
+    async (personId: string, passcode?: string) => {
       const person = stateRef.current.loginPeople.find((p) => p.id === personId);
       if (!person || (!person.active && person.primaryRole !== "owner")) {
         return false;
       }
-      return applySession(sessionForPerson(person));
+      const session = sessionForPerson(person);
+      // Resume existing client session without re-entering passcode.
+      if (!passcode) {
+        return applySession(session, { refresh: true });
+      }
+      return applySession(session, { passcode });
     },
     [applySession],
   );
 
   const enterAs = useCallback(
-    async (role: AuthRole) => {
+    async (role: AuthRole, passcode?: string) => {
       // Prefer live Manage Staff person for this role (Owner / resume).
       const person =
         stateRef.current.loginPeople.find(
@@ -968,10 +1008,11 @@ export function OpsProvider({ children }: { children: ReactNode }) {
               ? p.id === "st-owner" || p.primaryRole === "owner"
               : p.primaryRole === role),
         ) ?? null;
-      if (person) return enterAsPerson(person.id);
+      if (person) return enterAsPerson(person.id, passcode);
       const session = sessionForRole(role);
       if (!session) return false;
-      return applySession(session);
+      if (!passcode) return applySession(session, { refresh: true });
+      return applySession(session, { passcode });
     },
     [applySession, enterAsPerson],
   );
@@ -1375,7 +1416,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   );
 
   const updateLoginPerson = useCallback(
-    (id: string, personPatch: Partial<LoginPerson>) =>
+    (id: string, personPatch: Partial<LoginPerson>) => {
       patch((s) => {
         const loginPeople = s.loginPeople.map((row) => {
           if (row.id !== id) return row;
@@ -1406,8 +1447,13 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           session = nextPerson ? sessionForPerson(nextPerson) : null;
         }
         return { ...s, loginPeople, session };
-      }),
-    [patch],
+      });
+      // Sync hashes after Owner edits (fire-and-forget).
+      void (async () => {
+        await syncCredentials();
+      })();
+    },
+    [patch, syncCredentials],
   );
 
   const addLoginPerson = useCallback(
@@ -1429,9 +1475,10 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         active: true,
       });
       patch((s) => ({ ...s, loginPeople: [...s.loginPeople, person] }));
+      void syncCredentials();
       return id;
     },
-    [patch],
+    [patch, syncCredentials],
   );
 
   const removeLoginPerson = useCallback(
@@ -1447,9 +1494,10 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           s.session?.staffId === id ? null : s.session;
         return { ...s, loginPeople, session };
       });
+      if (removed) void syncCredentials();
       return removed;
     },
-    [patch],
+    [patch, syncCredentials],
   );
 
   const updateExpenseCategory = useCallback(
@@ -2292,6 +2340,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       ready,
       enterAs,
       enterAsPerson,
+      syncCredentials,
       logout,
       setRole,
       setWaiterName,
@@ -2347,6 +2396,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       ready,
       enterAs,
       enterAsPerson,
+      syncCredentials,
       logout,
       setRole,
       setWaiterName,

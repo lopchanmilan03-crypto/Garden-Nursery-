@@ -2,30 +2,46 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import {
   SESSION_COOKIE,
-  decodeSessionCookie,
   homeForSession,
-  isAuthRole,
   sessionCanAccessPath,
 } from "@/lib/demo-data";
+import {
+  decodeSignedSession,
+  getSessionSecret,
+  sessionCookieOptions,
+} from "@/lib/session-auth";
 
 /**
- * Soft gate: only redirect when a session cookie is present but not allowed.
- * Missing cookie lets the request through so client AuthGate + localStorage
- * session can complete role-tap navigation (avoids bounce-to-home bug).
- * Permissions come from the logged-in person (v2 cookie), not role alone.
+ * Soft gate with signed cookies:
+ * - Missing cookie → allow through (client AuthGate + localStorage login).
+ * - Present but invalid/unsigned → clear and send home (blocks forgery).
+ * - Valid but wrong area → redirect to that person's home.
  */
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const raw = request.cookies.get(SESSION_COOKIE)?.value ?? "";
   if (!raw) return NextResponse.next();
 
-  const session = decodeSessionCookie(raw);
+  const secret = getSessionSecret();
+  if (!secret) {
+    // Misconfigured production — do not trust any cookie.
+    const url = request.nextUrl.clone();
+    url.pathname = "/";
+    url.search = "";
+    const res = NextResponse.redirect(url);
+    res.cookies.set(SESSION_COOKIE, "", sessionCookieOptions(0));
+    return res;
+  }
+
+  const session = await decodeSignedSession(secret, raw);
   if (!session) {
-    // Unknown cookie shape — don't block; client AuthGate decides.
-    if (isAuthRole(raw)) {
-      /* legacy handled by decode — unreachable */
-    }
-    return NextResponse.next();
+    // Forged or legacy unsigned cookie — reject.
+    const url = request.nextUrl.clone();
+    url.pathname = "/";
+    url.search = "";
+    const res = NextResponse.redirect(url);
+    res.cookies.set(SESSION_COOKIE, "", sessionCookieOptions(0));
+    return res;
   }
 
   if (sessionCanAccessPath(session, pathname)) return NextResponse.next();

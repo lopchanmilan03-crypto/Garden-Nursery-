@@ -44,7 +44,14 @@ const labels: Record<AuthRole, string> = {
 const ROLE_ORDER: AuthRole[] = ["owner", "staff", "kitchen", "cashier"];
 
 export default function LoginPage() {
-  const { enterAsPerson, logout, state, ready, updateLoginPerson } = useOps();
+  const {
+    enterAsPerson,
+    logout,
+    state,
+    ready,
+    updateLoginPerson,
+    syncCredentials,
+  } = useOps();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [splashDismissed, setSplashDismissed] = useState(false);
@@ -142,13 +149,16 @@ export default function LoginPage() {
     passcodeInputRef.current?.focus();
   }, [pendingPerson]);
 
-  async function completeLoginPerson(person: LoginPerson) {
+  async function completeLoginPerson(
+    person: LoginPerson,
+    passcodeForServer: string,
+  ) {
     setBusy(true);
     setError("");
     navigating.current = true;
     historyReturn.current = false;
     try {
-      const ok = await enterAsPerson(person.id);
+      const ok = await enterAsPerson(person.id, passcodeForServer);
       if (!ok) {
         navigating.current = false;
         setBusy(false);
@@ -207,6 +217,11 @@ export default function LoginPage() {
         return;
       }
       updateLoginPerson(livePendingPerson.id, { passcode: next });
+      const synced = await syncCredentials({ bootstrap: true });
+      if (!synced) {
+        setError("Could not save Owner passcode — try again");
+        return;
+      }
       const person = {
         ...livePendingPerson,
         passcode: next,
@@ -215,7 +230,7 @@ export default function LoginPage() {
       setPendingPerson(null);
       setPasscode("");
       setConfirmPasscode("");
-      await completeLoginPerson(person);
+      await completeLoginPerson(person, next);
       return;
     }
 
@@ -232,11 +247,16 @@ export default function LoginPage() {
       return;
     }
     const person = livePendingPerson;
+    const code = passcode.trim();
+    // Owner may re-bind server hashes if the credential cookie was cleared.
+    if (isOwnerPerson(person)) {
+      await syncCredentials({ bootstrap: true });
+    }
     setPendingRole(null);
     setPendingPerson(null);
     setPasscode("");
     setConfirmPasscode("");
-    await completeLoginPerson(person);
+    await completeLoginPerson(person, code);
   }
 
   function cancelPasscode() {
