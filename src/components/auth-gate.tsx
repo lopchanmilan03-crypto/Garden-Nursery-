@@ -4,18 +4,33 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { PhoneNav, PhoneShell } from "@/components/phone-nav";
 import { useOps } from "@/lib/ops-store";
-import { ROLE_HOME, type AuthRole } from "@/lib/demo-data";
+import {
+  homeForSession,
+  type AreaPermission,
+  type AuthRole,
+} from "@/lib/demo-data";
 
+/**
+ * Gate by area permission from the logged-in person.
+ * Owner always passes. `allow` kept for call-site clarity / legacy.
+ */
 export function AuthGate({
   allow,
+  area,
   children,
 }: {
-  allow: AuthRole[];
+  allow?: AuthRole[];
+  area: "admin" | AreaPermission;
   children: React.ReactNode;
 }) {
   const { state, ready } = useOps();
   const router = useRouter();
   const session = state.session;
+
+  const permitted =
+    !!session &&
+    (session.role === "owner" ||
+      (area !== "admin" && session.permissions.includes(area)));
 
   useEffect(() => {
     if (!ready) return;
@@ -26,10 +41,17 @@ export function AuthGate({
       return;
     }
     if (session.role === "owner") return;
-    if (!allow.includes(session.role)) {
-      router.replace(ROLE_HOME[session.role]);
+    if (area === "admin") {
+      router.replace(homeForSession(session));
+      return;
     }
-  }, [ready, session, allow, router]);
+    if (!session.permissions.includes(area)) {
+      router.replace(homeForSession(session));
+    }
+  }, [ready, session, area, router]);
+
+  // Silence unused when callers still pass allow={[...]} for readability.
+  void allow;
 
   if (!ready || !session) {
     return (
@@ -41,7 +63,7 @@ export function AuthGate({
     );
   }
 
-  if (session.role !== "owner" && !allow.includes(session.role)) {
+  if (!permitted) {
     return (
       <PhoneShell footer={<PhoneNav />}>
         <p className="flex flex-1 items-center justify-center text-sm opacity-60">

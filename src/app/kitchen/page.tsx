@@ -16,7 +16,7 @@ const statusLabel: Record<string, string> = {
 
 export default function KitchenPage() {
   return (
-    <AuthGate allow={["kitchen", "owner"]}>
+    <AuthGate allow={["kitchen", "owner"]} area="kitchen">
       <KitchenInner />
     </AuthGate>
   );

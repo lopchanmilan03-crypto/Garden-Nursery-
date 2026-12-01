@@ -36,14 +36,21 @@ import {
   todayKharcha,
   todaySale,
   topSellers,
+  ALL_AREA_PERMISSIONS,
   EMPTY_ROLE_PASSCODES,
+  encodeSessionCookie,
+  mergeLoginPeople,
+  normalizeLoginPerson,
   normalizeRolePasscodes,
+  sessionForPerson,
   sessionForRole,
   withSeedRecipes,
+  type AreaPermission,
   type AttendanceRecord,
   type AuthRole,
   type AuthSession,
   type BillSplit,
+  type LoginPerson,
   applyClosedDayToCostTargets,
   buildDayRecord,
   createCostingForNewDish,
@@ -92,9 +99,10 @@ import {
  * Current durable ops key. Bump only when seed baseline must force a soft
  * refresh — always migrate legacy → current (never delete-first).
  */
-/** Soft-refresh v16: Owner-set passcodes only (no shipped role secrets). */
-const STORAGE_KEY = "garden-restaurant-ops-v16";
+/** Soft-refresh v17: per-person login + permissions (Manage Staff). */
+const STORAGE_KEY = "garden-restaurant-ops-v17";
 const LEGACY_STORAGE_KEYS = [
+  "garden-restaurant-ops-v16",
   "garden-restaurant-ops-v15",
   "garden-restaurant-ops-v14",
   "garden-restaurant-ops-v13",
@@ -213,11 +221,21 @@ type PlaceOrderInput = {
 type OpsContextValue = {
   state: OpsState;
   ready: boolean;
+  /** @deprecated Prefer enterAsPerson — kept for Owner 1-tap / resume. */
   enterAs: (role: AuthRole) => Promise<boolean>;
+  enterAsPerson: (personId: string) => Promise<boolean>;
   logout: () => Promise<void>;
   setRole: (role: Role) => void;
   setWaiterName: (name: string) => void;
   updateSettings: (patch: Partial<OpsSettings>) => void;
+  updateLoginPerson: (id: string, patch: Partial<LoginPerson>) => void;
+  addLoginPerson: (input: {
+    name: string;
+    primaryRole: Exclude<AuthRole, "owner">;
+    permissions?: AreaPermission[];
+    passcode?: string;
+  }) => string | null;
+  removeLoginPerson: (id: string) => boolean;
   updateCostTargets: (patch: Partial<CostTargetsConfig>) => void;
   updateMonthlyOverhead: (id: string, patch: Partial<OverheadLine>) => void;
   updateIngredientPack: (id: string, patch: Partial<IngredientPack>) => void;
@@ -430,6 +448,10 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
       ? { ...m, name: "Milan Lopchan" }
       : m,
   );
+  const loginPeople = mergeLoginPeople(
+    parsed.loginPeople,
+    parsed.settings?.rolePasscodes,
+  );
   let stock = parsed.stock?.length ? parsed.stock : seed.stock;
   const rawPacks = mergeMissingSeedPacks(
     parsed.ingredientPacks?.length
@@ -506,6 +528,7 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
     ...parsed,
     menuItems,
     staff,
+    loginPeople,
     stock,
     tables,
     orders,
@@ -535,10 +558,10 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
         parsed.settings?.paymentQr,
         seed.settings.paymentQr,
       ),
-      // Always normalize; hydrate clears legacy passcodes separately (v16).
+      // Legacy role passcodes kept only for migrate into loginPeople.
       rolePasscodes: normalizeRolePasscodes(parsed.settings?.rolePasscodes),
     },
-    session: sanitizeSession(parsed.session),
+    session: sanitizeSession(parsed.session, loginPeople),
   };
 }
 
@@ -621,17 +644,37 @@ function migrateDayPayFields<T extends Record<string, unknown>>(
 }
 
 function sanitizeSession(
-  session: OpsState["session"] | (AuthSession & { username?: string }) | null | undefined,
+  session:
+    | OpsState["session"]
+    | (Partial<AuthSession> & { username?: string })
+    | null
+    | undefined,
+  loginPeople: LoginPerson[],
 ): AuthSession | null {
   if (!session?.role || !session.staffId || !session.displayName) return null;
+  const person = loginPeople.find((p) => p.id === session.staffId);
+  if (person) {
+    if (!person.active && person.primaryRole !== "owner") return null;
+    return sessionForPerson(person);
+  }
+  if (session.role === "owner" || session.staffId === "st-owner") {
+    return sessionForPerson(
+      loginPeople.find((p) => p.id === "st-owner") ??
+        normalizeLoginPerson({ id: "st-owner", primaryRole: "owner", name: "Milan Lopchan" }),
+    );
+  }
   const profile = sessionForRole(session.role);
+  if (!profile) return null;
   return {
     role: session.role,
     staffId: session.staffId,
-    displayName:
-      session.staffId === "st-owner" || session.role === "owner"
-        ? profile?.displayName ?? "Milan Lopchan"
-        : session.displayName,
+    displayName: session.displayName,
+    permissions:
+      Array.isArray(session.permissions) && session.permissions.length
+        ? session.permissions.filter((p): p is AreaPermission =>
+            ALL_AREA_PERMISSIONS.includes(p as AreaPermission),
+          )
+        : profile.permissions,
   };
 }
 
@@ -671,8 +714,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       const found = readOpsRawFromStorage();
       if (found) {
         const merged = mergeState(JSON.parse(found.raw) as Partial<OpsState>);
-        // v16: drop legacy role passcodes so Owner must set them again
-        // (avoids carrying prior shipped defaults without naming them).
+        // v17: role passcodes already folded into loginPeople by mergeLoginPeople.
+        // Clear legacy role secrets from settings so they aren't re-applied later.
         if (found.fromLegacy) {
           merged.settings = {
             ...merged.settings,
@@ -870,42 +913,75 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     [commitState],
   );
 
-  const enterAs = useCallback(async (role: AuthRole) => {
-    const session = sessionForRole(role);
-    if (!session) return false;
+  const applySession = useCallback(
+    async (session: AuthSession) => {
+      const merged = {
+        ...stateRef.current,
+        session,
+        role: authRoleToOpsRole(session.role),
+        waiterName:
+          session.role === "staff" ||
+          session.role === "owner" ||
+          session.role === "cashier"
+            ? session.displayName
+            : stateRef.current.waiterName,
+      };
+      commitState(merged);
+      try {
+        writeOpsToStorage(merged);
+      } catch {
+        /* ignore */
+      }
 
-    // Apply client session first so AuthGate / localStorage hydrate work
-    // even if the cookie request is slow or the host rejects Secure cookies.
-    const merged = {
-      ...stateRef.current,
-      session,
-      role: authRoleToOpsRole(session.role),
-      waiterName:
-        session.role === "staff" ||
-        session.role === "owner" ||
-        session.role === "cashier"
-          ? session.displayName
-          : stateRef.current.waiterName,
-    };
-    commitState(merged);
-    try {
-      writeOpsToStorage(merged);
-    } catch {
-      /* ignore */
-    }
+      try {
+        await fetch("/api/session", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            role: session.role,
+            staffId: session.staffId,
+            permissions: session.permissions,
+            cookie: encodeSessionCookie(session),
+          }),
+        });
+      } catch {
+        /* cookie is best-effort; client session still set */
+      }
+      return true;
+    },
+    [commitState],
+  );
 
-    try {
-      await fetch("/api/session", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({ role }),
-      });
-    } catch {
-      /* cookie is best-effort; client session still set */
-    }
-    return true;
-  }, [commitState]);
+  const enterAsPerson = useCallback(
+    async (personId: string) => {
+      const person = stateRef.current.loginPeople.find((p) => p.id === personId);
+      if (!person || (!person.active && person.primaryRole !== "owner")) {
+        return false;
+      }
+      return applySession(sessionForPerson(person));
+    },
+    [applySession],
+  );
+
+  const enterAs = useCallback(
+    async (role: AuthRole) => {
+      // Prefer live Manage Staff person for this role (Owner / resume).
+      const person =
+        stateRef.current.loginPeople.find(
+          (p) =>
+            p.active &&
+            (role === "owner"
+              ? p.id === "st-owner" || p.primaryRole === "owner"
+              : p.primaryRole === role),
+        ) ?? null;
+      if (person) return enterAsPerson(person.id);
+      const session = sessionForRole(role);
+      if (!session) return false;
+      return applySession(session);
+    },
+    [applySession, enterAsPerson],
+  );
 
   const logout = useCallback(async () => {
     // Clear client session first so role UI unlocks even if cookie DELETE is slow
@@ -1302,6 +1378,81 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   const addStaff = useCallback(
     (member: StaffMember) =>
       patch((s) => ({ ...s, staff: [...s.staff, member] })),
+    [patch],
+  );
+
+  const updateLoginPerson = useCallback(
+    (id: string, personPatch: Partial<LoginPerson>) =>
+      patch((s) => {
+        const loginPeople = s.loginPeople.map((row) => {
+          if (row.id !== id) return row;
+          // Owner is never restricted / renamed away from Milan.
+          if (row.id === "st-owner" || row.primaryRole === "owner") {
+            return normalizeLoginPerson(
+              {
+                ...row,
+                ...personPatch,
+                id: "st-owner",
+                primaryRole: "owner",
+                name: "Milan Lopchan",
+                permissions: [...ALL_AREA_PERMISSIONS],
+                passcode: "",
+                active: true,
+              },
+              row,
+            );
+          }
+          return normalizeLoginPerson({ ...row, ...personPatch, id: row.id }, row);
+        });
+        let session = s.session;
+        if (session?.staffId === id) {
+          const nextPerson = loginPeople.find((p) => p.id === id);
+          session = nextPerson ? sessionForPerson(nextPerson) : null;
+        }
+        return { ...s, loginPeople, session };
+      }),
+    [patch],
+  );
+
+  const addLoginPerson = useCallback(
+    (input: {
+      name: string;
+      primaryRole: Exclude<AuthRole, "owner">;
+      permissions?: AreaPermission[];
+      passcode?: string;
+    }) => {
+      const name = input.name.trim().replace(/\s+/g, " ");
+      if (!name) return null;
+      const id = `st-${Date.now().toString(36)}`;
+      const person = normalizeLoginPerson({
+        id,
+        name,
+        primaryRole: input.primaryRole,
+        permissions: input.permissions,
+        passcode: input.passcode ?? "",
+        active: true,
+      });
+      patch((s) => ({ ...s, loginPeople: [...s.loginPeople, person] }));
+      return id;
+    },
+    [patch],
+  );
+
+  const removeLoginPerson = useCallback(
+    (id: string) => {
+      let removed = false;
+      patch((s) => {
+        const row = s.loginPeople.find((p) => p.id === id);
+        if (!row) return s;
+        if (row.id === "st-owner" || row.primaryRole === "owner") return s;
+        removed = true;
+        const loginPeople = s.loginPeople.filter((p) => p.id !== id);
+        const session =
+          s.session?.staffId === id ? null : s.session;
+        return { ...s, loginPeople, session };
+      });
+      return removed;
+    },
     [patch],
   );
 
@@ -2144,10 +2295,14 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       state,
       ready,
       enterAs,
+      enterAsPerson,
       logout,
       setRole,
       setWaiterName,
       updateSettings,
+      updateLoginPerson,
+      addLoginPerson,
+      removeLoginPerson,
       updateCostTargets,
       updateMonthlyOverhead,
       updateIngredientPack,
@@ -2195,10 +2350,14 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       state,
       ready,
       enterAs,
+      enterAsPerson,
       logout,
       setRole,
       setWaiterName,
       updateSettings,
+      updateLoginPerson,
+      addLoginPerson,
+      removeLoginPerson,
       updateCostTargets,
       updateMonthlyOverhead,
       updateIngredientPack,

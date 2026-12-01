@@ -28,7 +28,7 @@ type Step = "seat" | "menu" | "done";
 
 export default function EmployeePage() {
   return (
-    <AuthGate allow={["staff", "owner"]}>
+    <AuthGate allow={["staff", "owner"]} area="employee">
       <EmployeeInner />
     </AuthGate>
   );

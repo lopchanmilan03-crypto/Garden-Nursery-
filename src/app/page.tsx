@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BrandMark } from "@/components/brand-mark";
 import {
   GardenSplash,
@@ -8,14 +8,17 @@ import {
 } from "@/components/garden-splash";
 import { PhoneShell } from "@/components/phone-nav";
 import {
+  ROLE_HINTS,
   ROLE_HOME,
-  checkRolePasscode,
-  normalizeRolePasscodes,
+  checkPersonPasscode,
+  homeCardNames,
+  homeForSession,
+  peopleForPrimaryRole,
+  personPasscodeIsSet,
   restaurant,
-  rolePasscodeIsSet,
-  roleProfiles,
   roleRequiresPasscode,
   type AuthRole,
+  type LoginPerson,
 } from "@/lib/demo-data";
 import { useOps } from "@/lib/ops-store";
 import { cn } from "@/lib/utils";
@@ -37,14 +40,17 @@ const labels: Record<AuthRole, string> = {
   cashier: "Cashier",
 };
 
+const ROLE_ORDER: AuthRole[] = ["owner", "staff", "kitchen", "cashier"];
+
 type PasscodeRole = Exclude<AuthRole, "owner">;
 
 export default function LoginPage() {
-  const { enterAs, logout, state, ready } = useOps();
+  const { enterAs, enterAsPerson, logout, state, ready } = useOps();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [splashDismissed, setSplashDismissed] = useState(false);
   const [pendingRole, setPendingRole] = useState<PasscodeRole | null>(null);
+  const [pendingPerson, setPendingPerson] = useState<LoginPerson | null>(null);
   const [passcode, setPasscode] = useState("");
   const navigating = useRef(false);
   /** Blocks auto-continue into a role after history-back / bfcache restore. */
@@ -58,7 +64,17 @@ export default function LoginPage() {
     !splashDismissed &&
     !hasSeenSplash();
 
-  const rolePasscodes = normalizeRolePasscodes(state.settings.rolePasscodes);
+  const people = state.loginPeople;
+
+  const roleCards = useMemo(
+    () =>
+      ROLE_ORDER.map((role) => ({
+        role,
+        names: homeCardNames(people, role),
+        hint: ROLE_HINTS[role],
+      })),
+    [people],
+  );
 
   // iOS edge-swipe / bfcache restores this page with navigating/busy stuck true
   // and a leftover role session — role taps no-op until force-quit. Clear that.
@@ -69,6 +85,7 @@ export default function LoginPage() {
       setBusy(false);
       setError("");
       setPendingRole(null);
+      setPendingPerson(null);
       setPasscode("");
       void logout();
     }
@@ -96,32 +113,62 @@ export default function LoginPage() {
       return;
     }
     navigating.current = true;
-    const href = ROLE_HOME[state.session.role];
-    void enterAs(state.session.role).finally(() => {
+    const href = homeForSession(state.session);
+    const staffId = state.session.staffId;
+    void enterAsPerson(staffId).finally(() => {
       window.location.replace(href);
     });
-  }, [ready, state.session, enterAs]);
+  }, [ready, state.session, enterAsPerson]);
 
   useEffect(() => {
-    if (!pendingRole) return;
+    if (!pendingPerson) return;
     passcodeInputRef.current?.focus();
-  }, [pendingRole]);
+  }, [pendingPerson]);
 
-  async function completeLogin(role: AuthRole) {
+  async function completeLoginPerson(person: LoginPerson) {
     setBusy(true);
     setError("");
     navigating.current = true;
     historyReturn.current = false;
     try {
-      const ok = await enterAs(role);
+      const ok = await enterAsPerson(person.id);
       if (!ok) {
         navigating.current = false;
         setBusy(false);
         setError("Could not start session — try again");
         return;
       }
-      // Replace history so edge-swipe back does not revive a half-session `/`.
-      window.location.replace(ROLE_HOME[role]);
+      const href =
+        person.primaryRole === "owner" || person.id === "st-owner"
+          ? ROLE_HOME.owner
+          : homeForSession({
+              role: person.primaryRole,
+              staffId: person.id,
+              displayName: person.name,
+              permissions: person.permissions,
+            });
+      window.location.replace(href);
+    } catch {
+      navigating.current = false;
+      setBusy(false);
+      setError("Could not start session — try again");
+    }
+  }
+
+  async function completeOwnerLogin() {
+    setBusy(true);
+    setError("");
+    navigating.current = true;
+    historyReturn.current = false;
+    try {
+      const ok = await enterAs("owner");
+      if (!ok) {
+        navigating.current = false;
+        setBusy(false);
+        setError("Could not start session — try again");
+        return;
+      }
+      window.location.replace(ROLE_HOME.owner);
     } catch {
       navigating.current = false;
       setBusy(false);
@@ -132,35 +179,51 @@ export default function LoginPage() {
   async function pickRole(role: AuthRole) {
     if (busy || navigating.current || showSplash) return;
     setError("");
-    if (roleRequiresPasscode(role)) {
-      setPendingRole(role);
-      setPasscode("");
+    if (!roleRequiresPasscode(role)) {
+      await completeOwnerLogin();
       return;
     }
-    await completeLogin(role);
+    setPendingRole(role);
+    setPendingPerson(null);
+    setPasscode("");
+  }
+
+  function pickPerson(person: LoginPerson) {
+    if (busy || navigating.current) return;
+    setError("");
+    setPendingPerson(person);
+    setPasscode("");
   }
 
   async function submitPasscode() {
-    if (!pendingRole || busy || navigating.current) return;
-    if (!rolePasscodeIsSet(rolePasscodes, pendingRole)) {
+    if (!pendingPerson || busy || navigating.current) return;
+    if (!personPasscodeIsSet(pendingPerson)) {
       setPasscode("");
-      setError("Passcode not set — ask Owner (More)");
+      setError("Passcode not set — ask Owner (Manage Staff)");
       passcodeInputRef.current?.focus();
       return;
     }
-    if (!checkRolePasscode(pendingRole, passcode, rolePasscodes)) {
+    if (!checkPersonPasscode(pendingPerson, passcode)) {
       setPasscode("");
       setError("Wrong passcode — try again");
       passcodeInputRef.current?.focus();
       return;
     }
+    const person = pendingPerson;
     setPendingRole(null);
+    setPendingPerson(null);
     setPasscode("");
-    await completeLogin(pendingRole);
+    await completeLoginPerson(person);
   }
 
   function cancelPasscode() {
     if (busy) return;
+    if (pendingPerson) {
+      setPendingPerson(null);
+      setPasscode("");
+      setError("");
+      return;
+    }
     setPendingRole(null);
     setPasscode("");
     setError("");
@@ -175,6 +238,9 @@ export default function LoginPage() {
       </PhoneShell>
     );
   }
+
+  const rolePeople =
+    pendingRole != null ? peopleForPrimaryRole(people, pendingRole) : [];
 
   return (
     <PhoneShell>
@@ -196,23 +262,24 @@ export default function LoginPage() {
               {restaurant.name}
             </h1>
             <p className="mt-3 max-w-[18rem] text-sm leading-relaxed text-[var(--garden-ink)]/65">
-              Owner taps in. Staff, Kitchen &amp; Cashier enter a passcode.
+              Owner taps in. Staff, Kitchen &amp; Cashier pick their name, then
+              enter a passcode.
             </p>
           </header>
 
           <div className="animate-rise-delay-1 mt-auto flex flex-col gap-3 pb-4">
-            {pendingRole ? (
+            {pendingPerson ? (
               <div className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/15">
                 <p className="text-[10px] uppercase tracking-[0.22em] text-[var(--garden-leaf)]">
                   Passcode
                 </p>
                 <p className="mt-1 font-semibold text-[var(--garden-deep)]">
-                  Enter as {labels[pendingRole]}
+                  {pendingPerson.name}
                 </p>
                 <p className="mt-1 text-xs text-[var(--garden-ink)]/55">
-                  {rolePasscodeIsSet(rolePasscodes, pendingRole)
-                    ? "Enter the passcode set by Owner."
-                    : "Owner must set this passcode in Admin → More first."}
+                  {personPasscodeIsSet(pendingPerson)
+                    ? `Enter as ${labels[pendingPerson.primaryRole]}`
+                    : "Owner must set this passcode in Manage Staff first."}
                 </p>
                 <form
                   className="mt-3 space-y-3"
@@ -226,7 +293,7 @@ export default function LoginPage() {
                     type="password"
                     inputMode="text"
                     autoComplete="current-password"
-                    name="role-passcode"
+                    name="person-passcode"
                     value={passcode}
                     disabled={busy}
                     onChange={(e) => {
@@ -258,9 +325,55 @@ export default function LoginPage() {
                   </div>
                 </form>
               </div>
+            ) : pendingRole ? (
+              <div className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/15">
+                <p className="text-[10px] uppercase tracking-[0.22em] text-[var(--garden-leaf)]">
+                  Who is working?
+                </p>
+                <p className="mt-1 font-semibold text-[var(--garden-deep)]">
+                  {labels[pendingRole]}
+                </p>
+                <p className="mt-1 text-xs text-[var(--garden-ink)]/55">
+                  Pick your name, then enter your passcode.
+                </p>
+                {rolePeople.length === 0 ? (
+                  <p className="mt-3 text-sm text-amber-800">
+                    No one assigned — Owner can add people in Manage Staff.
+                  </p>
+                ) : (
+                  <ul className="mt-3 space-y-2">
+                    {rolePeople.map((person) => (
+                      <li key={person.id}>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => pickPerson(person)}
+                          className="flex min-h-12 w-full items-center justify-between rounded-xl bg-[var(--garden-fog)]/80 px-3 text-left text-sm font-semibold text-[var(--garden-deep)] disabled:opacity-60"
+                        >
+                          <span>{person.name}</span>
+                          <span className="text-[11px] font-medium text-[var(--garden-ink)]/45">
+                            {personPasscodeIsSet(person) ? "Passcode" : "Not set"}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {error ? (
+                  <p className="mt-2 text-sm text-red-700">{error}</p>
+                ) : null}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={cancelPasscode}
+                  className="mt-3 flex min-h-12 w-full items-center justify-center rounded-xl bg-[var(--garden-fog)] text-sm font-semibold text-[var(--garden-deep)] disabled:opacity-60"
+                >
+                  Back
+                </button>
+              </div>
             ) : (
               <>
-                {roleProfiles.map((r) => {
+                {roleCards.map((r) => {
                   const tone = tones[r.role];
                   return (
                     <button
@@ -289,14 +402,14 @@ export default function LoginPage() {
                             : "mt-1 text-sm text-white/75"
                         }
                       >
-                        {r.displayName} · {r.hint}
+                        {r.names} · {r.hint}
                       </span>
                     </button>
                   );
                 })}
                 {error ? <p className="text-sm text-red-700">{error}</p> : null}
                 <p className="text-center text-[11px] leading-relaxed text-[var(--garden-ink)]/45">
-                  Owner sets Staff, Kitchen &amp; Cashier passcodes in More.
+                  Owner sets people &amp; passcodes in Admin → Manage Staff.
                 </p>
               </>
             )}

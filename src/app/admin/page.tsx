@@ -21,13 +21,11 @@ import {
   kathmanduDate,
   kathmanduTime,
   majorExpenseCategoryIds,
-  normalizeRolePasscodes,
   orderBillBreakdown,
   seedWeekSeries,
   payMethodLabel,
   stockAlertLevel,
   type PayMethod,
-  type RolePasscodes,
 } from "@/lib/demo-data";
 import { useOps } from "@/lib/ops-store";
 import { cn, formatNpr } from "@/lib/utils";
@@ -56,6 +54,11 @@ const TablesPanel = dynamic(
   () => import("@/components/tables-panel").then((m) => m.TablesPanel),
   { loading: () => panelFallback },
 );
+const ManageStaffPanel = dynamic(
+  () =>
+    import("@/components/manage-staff-panel").then((m) => m.ManageStaffPanel),
+  { loading: () => panelFallback },
+);
 
 const tabs = [
   { id: "dash", label: "Dash" },
@@ -66,7 +69,8 @@ const tabs = [
   { id: "exp", label: "Expenses" },
   { id: "stock", label: "Stock" },
   { id: "tables", label: "Tables" },
-  { id: "staff", label: "Staff" },
+  { id: "staff", label: "Attendance" },
+  { id: "people", label: "Manage Staff" },
   { id: "reports", label: "Reports" },
   { id: "more", label: "More" },
 ] as const;
@@ -75,7 +79,7 @@ type TabId = (typeof tabs)[number]["id"];
 
 export default function AdminPage() {
   return (
-    <AuthGate allow={["owner"]}>
+    <AuthGate allow={["owner"]} area="admin">
       <AdminInner />
     </AuthGate>
   );
@@ -109,16 +113,8 @@ function AdminInner() {
     vendorId: "",
   });
   const [receipt, setReceipt] = useState<CustomerReceiptData | null>(null);
-  const [passcodeDraft, setPasscodeDraft] = useState<RolePasscodes>(() =>
-    normalizeRolePasscodes(state.settings.rolePasscodes),
-  );
-  const [passcodeSavedAt, setPasscodeSavedAt] = useState("");
 
   function goTab(id: TabId) {
-    // Sync draft when opening More (avoids setState-in-effect lint).
-    if (id === "more") {
-      setPasscodeDraft(normalizeRolePasscodes(state.settings.rolePasscodes));
-    }
     startTransition(() => setTab(id));
   }
 
@@ -171,6 +167,7 @@ function AdminInner() {
         "food",
         "tables",
         "staff",
+        "people",
         "reports",
         "more",
       ].includes(tab),
@@ -863,6 +860,8 @@ function AdminInner() {
 
         {tab === "tables" && <TablesPanel />}
 
+        {tab === "people" && <ManageStaffPanel />}
+
         {tab === "staff" && (
           <>
             <h2 className="font-[family-name:var(--font-display)] text-2xl text-[var(--garden-deep)]">
@@ -1000,6 +999,7 @@ function AdminInner() {
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
+                  ["people", "Manage Staff"],
                   ["food", "Food menu"],
                   ["cost", "Cost / Targets"],
                   ["pay", "Payables"],
@@ -1031,67 +1031,6 @@ function AdminInner() {
               value={state.settings.paymentQr}
               onChange={(paymentQr) => updateSettings({ paymentQr })}
             />
-            <div className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
-              <p className="font-semibold text-[var(--garden-deep)]">
-                Role passcodes
-              </p>
-              <p className="mt-1 text-xs text-[var(--garden-ink)]/50">
-                Set a passcode for each role before they can log in. Leave empty
-                to block that role. Owner stays 1-tap (no PIN). Codes stay on
-                this device only.
-              </p>
-              <div className="mt-3 space-y-3">
-                {(
-                  [
-                    ["staff", "Staff"],
-                    ["kitchen", "Kitchen"],
-                    ["cashier", "Cashier"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <label
-                    key={key}
-                    className="block text-[11px] text-[var(--garden-ink)]/50"
-                  >
-                    {label}
-                    {!passcodeDraft[key]?.trim() ? (
-                      <span className="ml-1 text-[10px] text-amber-700/80">
-                        (not set · blocked)
-                      </span>
-                    ) : null}
-                    <input
-                      type="password"
-                      autoComplete="new-password"
-                      value={passcodeDraft[key]}
-                      onChange={(e) =>
-                        setPasscodeDraft((prev) => ({
-                          ...prev,
-                          [key]: e.target.value,
-                        }))
-                      }
-                      placeholder="Set passcode"
-                      className="mt-1 h-11 w-full rounded-xl border border-[var(--garden-leaf)]/15 px-3 text-sm font-semibold text-[var(--garden-deep)]"
-                    />
-                  </label>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = normalizeRolePasscodes(passcodeDraft);
-                  updateSettings({ rolePasscodes: next });
-                  setPasscodeDraft(next);
-                  setPasscodeSavedAt(kathmanduTime());
-                }}
-                className="mt-3 flex min-h-12 w-full items-center justify-center rounded-2xl bg-[var(--garden-deep)] text-sm font-semibold text-white"
-              >
-                Save passcodes
-              </button>
-              {passcodeSavedAt ? (
-                <p className="mt-2 text-center text-[11px] text-[var(--garden-leaf)]">
-                  Saved · {passcodeSavedAt}
-                </p>
-              ) : null}
-            </div>
             <div className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
               <p className="font-semibold text-[var(--garden-deep)]">
                 Auto day-close
@@ -1171,7 +1110,7 @@ function AdminInner() {
                 Clears this phone’s saved ops (sales, bills, stock qty, expenses,
                 day history, payables) back to zero. Keeps menu &amp; pack
                 definitions. Uses localStorage key{" "}
-                <span className="font-mono">garden-restaurant-ops-v16</span>.
+                <span className="font-mono">garden-restaurant-ops-v17</span>.
               </p>
               <button
                 type="button"
