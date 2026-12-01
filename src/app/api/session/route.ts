@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   SESSION_COOKIE,
+  decodeSessionCookie,
   encodeSessionCookie,
   isAreaPermission,
   isAuthRole,
@@ -44,10 +45,24 @@ export async function POST(request: Request) {
     cookie?: unknown;
   };
 
-  // Prefer client-built cookie (person id + permissions).
+  // Prefer client-built cookie — only accept if it decodes cleanly.
   if (typeof obj.cookie === "string" && obj.cookie.startsWith("v2|")) {
-    const res = NextResponse.json({ ok: true });
-    setSessionCookie(res, obj.cookie, 60 * 60 * 12);
+    const decoded = decodeSessionCookie(obj.cookie);
+    if (!decoded) {
+      return NextResponse.json({ error: "Invalid session cookie" }, { status: 400 });
+    }
+    // Owner cookie always gets full access encoding (ignore client perms).
+    const safe =
+      decoded.role === "owner"
+        ? encodeSessionCookie({
+            ...decoded,
+            staffId: "st-owner",
+            displayName: "Milan Lopchan",
+            permissions: decoded.permissions,
+          })
+        : encodeSessionCookie(decoded);
+    const res = NextResponse.json({ ok: true, role: decoded.role });
+    setSessionCookie(res, safe, 60 * 60 * 12);
     return res;
   }
 

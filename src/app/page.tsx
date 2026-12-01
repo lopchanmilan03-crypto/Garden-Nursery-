@@ -115,10 +115,15 @@ export default function LoginPage() {
     navigating.current = true;
     const href = homeForSession(state.session);
     const staffId = state.session.staffId;
-    void enterAsPerson(staffId).finally(() => {
+    void enterAsPerson(staffId).then((ok) => {
+      if (!ok) {
+        navigating.current = false;
+        void logout();
+        return;
+      }
       window.location.replace(href);
     });
-  }, [ready, state.session, enterAsPerson]);
+  }, [ready, state.session, enterAsPerson, logout]);
 
   useEffect(() => {
     if (!pendingPerson) return;

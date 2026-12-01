@@ -660,22 +660,15 @@ function sanitizeSession(
   if (session.role === "owner" || session.staffId === "st-owner") {
     return sessionForPerson(
       loginPeople.find((p) => p.id === "st-owner") ??
-        normalizeLoginPerson({ id: "st-owner", primaryRole: "owner", name: "Milan Lopchan" }),
+        normalizeLoginPerson({
+          id: "st-owner",
+          primaryRole: "owner",
+          name: "Milan Lopchan",
+        }),
     );
   }
-  const profile = sessionForRole(session.role);
-  if (!profile) return null;
-  return {
-    role: session.role,
-    staffId: session.staffId,
-    displayName: session.displayName,
-    permissions:
-      Array.isArray(session.permissions) && session.permissions.length
-        ? session.permissions.filter((p): p is AreaPermission =>
-            ALL_AREA_PERMISSIONS.includes(p as AreaPermission),
-          )
-        : profile.permissions,
-  };
+  // Unknown person id after Manage Staff remove — drop session.
+  return null;
 }
 
 export function OpsProvider({ children }: { children: ReactNode }) {
