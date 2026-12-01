@@ -50,7 +50,13 @@ export function CostTargetsPanel() {
   const ohSavedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    const key = JSON.stringify(state.monthlyOverheads);
+    // Fingerprint amounts only — avoid JSON.stringify on every keystroke.
+    const key = state.monthlyOverheads
+      .map(
+        (o) =>
+          `${o.id}:${o.monthlyAmount}:${o.staffCount ?? ""}:${o.payPerStaff ?? ""}`,
+      )
+      .join("|");
     if (ohSnapshot.current === null) {
       ohSnapshot.current = key;
       return;

@@ -7,7 +7,8 @@ import { formatNpr } from "@/lib/utils";
 export function CostTargetsDashCard({ onOpen }: { onOpen: () => void }) {
   const { metrics, state } = useOps();
   const t = metrics.monthlyTarget;
-  const tea = metrics.dishCosts.find((d) => d.menuItemId === "chiya");
+  // Overhead/unit is enough for Dash — skip scanning full dishCosts rows.
+  const ohPer = metrics.overhead.perUnit;
 
   return (
     <button
@@ -38,12 +39,9 @@ export function CostTargetsDashCard({ onOpen }: { onOpen: () => void }) {
           {formatNpr(t.remaining)}
         </span>
       </p>
-      {tea ? (
-        <p className="mt-1 text-xs text-[var(--garden-ink)]/50">
-          Chiya true cost {formatNpr(tea.trueCost)} · profit{" "}
-          {formatNpr(tea.profitPerUnit)}/cup
-        </p>
-      ) : null}
+      <p className="mt-1 text-xs text-[var(--garden-ink)]/50">
+        Overhead ~{formatNpr(ohPer)}/serving · open Cost for dish recipes
+      </p>
     </button>
   );
 }

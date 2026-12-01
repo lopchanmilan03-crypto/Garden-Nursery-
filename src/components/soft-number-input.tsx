@@ -1,13 +1,20 @@
 "use client";
 
 import {
+  startTransition,
   useEffect,
   useRef,
   useState,
   type InputHTMLAttributes,
 } from "react";
 
-const COMMIT_MS = 120;
+/** Longer than a keystroke burst so Cost/Expenses typing does not thrash ops. */
+const COMMIT_MS = 320;
+
+function commitSoft(n: number, onCommit: (n: number) => void) {
+  // Keep the input responsive; metrics/storage catch up in a transition.
+  startTransition(() => onCommit(n));
+}
 
 /**
  * Number field that allows empty while typing; empty → 0 on blur.
@@ -45,6 +52,8 @@ export function SoftNumberInput({
     timer.current = null;
     const next = pending.current;
     pending.current = null;
+    // Hide/unmount must land in stateRef before OpsProvider’s sync flush —
+    // call onCommit directly (not startTransition).
     if (next != null) onCommitRef.current(next);
   }
 
@@ -71,7 +80,7 @@ export function SoftNumberInput({
       timer.current = null;
       const next = pending.current;
       pending.current = null;
-      if (next != null) onCommitRef.current(next);
+      if (next != null) commitSoft(next, onCommitRef.current);
     }, COMMIT_MS);
   }
 
@@ -79,7 +88,7 @@ export function SoftNumberInput({
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     pending.current = null;
-    onCommitRef.current(n);
+    commitSoft(n, onCommitRef.current);
   }
 
   return (
