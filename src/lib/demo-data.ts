@@ -790,33 +790,54 @@ export const seedMenuItems: MenuItem[] = [
   },
 ];
 
-/** Demo role entry — pick a role; no passwords shipped. */
+/** Demo role entry — Owner is 1-tap; others need a passcode. */
 export const roleProfiles: RoleProfile[] = [
   {
     role: "owner",
     staffId: "st-owner",
     displayName: "Milan Lopchan",
-    hint: "Dash, bills, stock, reports",
+    hint: "1-tap · dash, bills, stock",
   },
   {
     role: "staff",
     staffId: "st-sita",
     displayName: "Sita Gurung",
-    hint: "Orders, shift, bills",
+    hint: "Passcode · floor orders",
   },
   {
     role: "kitchen",
     staffId: "st-chef",
     displayName: "Bikash Lama",
-    hint: "Live board & stock alerts",
+    hint: "Passcode · kitchen board",
   },
   {
     role: "cashier",
     staffId: "st-cash",
     displayName: "Maya Tamang",
-    hint: "Auto bills · settle tables",
+    hint: "Passcode · settle tables",
   },
 ];
+
+/** Staff / Kitchen / Cashier demo seed codes (Owner can change in More). */
+export type RolePasscodes = {
+  staff: string;
+  kitchen: string;
+  cashier: string;
+};
+
+export const DEMO_ROLE_PASSCODES: RolePasscodes = {
+  staff: "staff123",
+  kitchen: "kitchen123",
+  cashier: "cashier123",
+};
+
+/** Home route after successful role login. */
+export const ROLE_HOME: Record<AuthRole, string> = {
+  owner: "/admin",
+  staff: "/employee",
+  kitchen: "/kitchen",
+  cashier: "/cashier",
+};
 
 export const SESSION_COOKIE = "garden-ops-role";
 
@@ -827,6 +848,20 @@ export function isAuthRole(value: string): value is AuthRole {
     value === "kitchen" ||
     value === "cashier"
   );
+}
+
+export function roleRequiresPasscode(role: AuthRole): boolean {
+  return role !== "owner";
+}
+
+/** Compare typed code to Owner-configured (or demo) passcode. */
+export function checkRolePasscode(
+  role: AuthRole,
+  code: string,
+  passcodes: RolePasscodes = DEMO_ROLE_PASSCODES,
+): boolean {
+  if (role === "owner") return true;
+  return passcodes[role] === code;
 }
 
 export const OPS_TODAY = "2026-11-28";
@@ -1112,6 +1147,11 @@ export type OpsSettings = {
   preferredPrinter?: PreferredBillPrinter | null;
   /** Owner-managed payment QR images for eSewa / Khalti. */
   paymentQr?: PaymentQrSettings;
+  /**
+   * Passcodes for Staff / Kitchen / Cashier role entry.
+   * Owner has no PIN — 1-tap login. Defaults = DEMO_ROLE_PASSCODES.
+   */
+  rolePasscodes?: RolePasscodes;
 };
 
 /** Pack → yield for recipe costing (e.g. milk NPR 100 → 10 cups). */
@@ -1258,7 +1298,20 @@ const defaultSettings: OpsSettings = {
   paymentQr: {
     esewa: { ...SEED_ESEWA_QR },
   },
+  rolePasscodes: { ...DEMO_ROLE_PASSCODES },
 };
+
+/** Soft-refresh: keep Owner edits; fill missing roles from demo seeds. */
+export function mergeRolePasscodes(
+  parsed: Partial<RolePasscodes> | undefined,
+  seed: RolePasscodes = DEMO_ROLE_PASSCODES,
+): RolePasscodes {
+  return {
+    staff: parsed?.staff?.trim() ? parsed.staff.trim() : seed.staff,
+    kitchen: parsed?.kitchen?.trim() ? parsed.kitchen.trim() : seed.kitchen,
+    cashier: parsed?.cashier?.trim() ? parsed.cashier.trim() : seed.cashier,
+  };
+}
 
 /** Resolve QR for a wallet pay method (cash → none). */
 export function paymentQrForMethod(
@@ -2060,12 +2113,16 @@ export function sessionForRole(role: AuthRole): AuthSession | null {
   };
 }
 
+/**
+ * Strict RBAC:
+ * Owner → all · Staff → staff/order routes · Kitchen → /kitchen · Cashier → /cashier
+ */
 export function canAccessPath(role: AuthRole, pathname: string): boolean {
   if (role === "owner") return true;
   if (pathname.startsWith("/admin") || pathname.startsWith("/dashboard")) {
     return false;
   }
-  if (pathname.startsWith("/cashier")) {
+  if (pathname.startsWith("/cashier") || pathname.startsWith("/demo")) {
     return role === "cashier";
   }
   if (
@@ -2073,10 +2130,9 @@ export function canAccessPath(role: AuthRole, pathname: string): boolean {
     pathname.startsWith("/order") ||
     pathname.startsWith("/staff") ||
     pathname.startsWith("/menu") ||
-    pathname.startsWith("/demo") ||
     pathname.startsWith("/table")
   ) {
-    return role === "staff" || role === "cashier";
+    return role === "staff";
   }
   if (pathname.startsWith("/kitchen")) {
     return role === "kitchen";

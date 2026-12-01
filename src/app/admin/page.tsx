@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { memo, startTransition, useMemo, useState } from "react";
+import { memo, startTransition, useEffect, useMemo, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
 import { BrandMark } from "@/components/brand-mark";
 import { CostTargetsDashCard } from "@/components/cost-targets-dash-card";
@@ -16,16 +16,19 @@ import {
 } from "@/components/payment-qr-panel";
 import { SoftNumberInput } from "@/components/soft-number-input";
 import {
+  DEMO_ROLE_PASSCODES,
   OPS_TODAY,
   attendanceLabel,
   kathmanduDate,
   kathmanduTime,
   majorExpenseCategoryIds,
+  mergeRolePasscodes,
   orderBillBreakdown,
   seedWeekSeries,
   payMethodLabel,
   stockAlertLevel,
   type PayMethod,
+  type RolePasscodes,
 } from "@/lib/demo-data";
 import { useOps } from "@/lib/ops-store";
 import { cn, formatNpr } from "@/lib/utils";
@@ -110,6 +113,20 @@ function AdminInner() {
     vendorId: "",
   });
   const [receipt, setReceipt] = useState<CustomerReceiptData | null>(null);
+  const savedPasscodes = mergeRolePasscodes(
+    state.settings.rolePasscodes,
+    DEMO_ROLE_PASSCODES,
+  );
+  const [passcodeDraft, setPasscodeDraft] = useState<RolePasscodes>(savedPasscodes);
+  const [passcodeSavedAt, setPasscodeSavedAt] = useState("");
+
+  // After localStorage hydrate (and when reopening More), show saved codes.
+  useEffect(() => {
+    if (!ready || tab !== "more") return;
+    setPasscodeDraft(
+      mergeRolePasscodes(state.settings.rolePasscodes, DEMO_ROLE_PASSCODES),
+    );
+  }, [ready, tab, state.settings.rolePasscodes]);
 
   const openBills = useMemo(
     () =>
@@ -1022,6 +1039,67 @@ function AdminInner() {
             />
             <div className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
               <p className="font-semibold text-[var(--garden-deep)]">
+                Role passcodes
+              </p>
+              <p className="mt-1 text-xs text-[var(--garden-ink)]/50">
+                Staff, Kitchen, and Cashier must enter these after tapping their
+                role. Owner stays 1-tap (no PIN). Demo seeds shown below until
+                you change them.
+              </p>
+              <div className="mt-3 space-y-3">
+                {(
+                  [
+                    ["staff", "Staff", DEMO_ROLE_PASSCODES.staff],
+                    ["kitchen", "Kitchen", DEMO_ROLE_PASSCODES.kitchen],
+                    ["cashier", "Cashier", DEMO_ROLE_PASSCODES.cashier],
+                  ] as const
+                ).map(([key, label, seed]) => (
+                  <label
+                    key={key}
+                    className="block text-[11px] text-[var(--garden-ink)]/50"
+                  >
+                    {label}
+                    <span className="ml-1 font-mono text-[10px] opacity-70">
+                      (demo {seed})
+                    </span>
+                    <input
+                      type="text"
+                      autoComplete="off"
+                      value={passcodeDraft[key]}
+                      onChange={(e) =>
+                        setPasscodeDraft((prev) => ({
+                          ...prev,
+                          [key]: e.target.value,
+                        }))
+                      }
+                      className="mt-1 h-11 w-full rounded-xl border border-[var(--garden-leaf)]/15 px-3 text-sm font-semibold text-[var(--garden-deep)]"
+                    />
+                  </label>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = mergeRolePasscodes(
+                    passcodeDraft,
+                    savedPasscodes,
+                  );
+                  updateSettings({ rolePasscodes: next });
+                  setPasscodeDraft(next);
+                  setPasscodeSavedAt(kathmanduTime());
+                }}
+                className="mt-3 flex min-h-12 w-full items-center justify-center rounded-2xl bg-[var(--garden-deep)] text-sm font-semibold text-white"
+              >
+                Save passcodes
+              </button>
+              {passcodeSavedAt ? (
+                <p className="mt-2 text-center text-[11px] text-[var(--garden-leaf)]">
+                  Saved · {passcodeSavedAt}
+                </p>
+              ) : null}
+            </div>
+            <div className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
+              <p className="font-semibold text-[var(--garden-deep)]">
                 Auto day-close
               </p>
               <p className="mt-1 text-xs text-[var(--garden-ink)]/50">
@@ -1099,7 +1177,7 @@ function AdminInner() {
                 Clears this phone’s saved ops (sales, bills, stock qty, expenses,
                 day history, payables) back to zero. Keeps menu &amp; pack
                 definitions. Uses localStorage key{" "}
-                <span className="font-mono">garden-restaurant-ops-v12</span>.
+                <span className="font-mono">garden-restaurant-ops-v15</span>.
               </p>
               <button
                 type="button"

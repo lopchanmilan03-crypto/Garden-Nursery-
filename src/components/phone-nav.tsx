@@ -33,11 +33,6 @@ function defaultTabs(role: AuthRole | null, pathname: string): NavTab[] {
         label: "Cashier",
         active: pathname.startsWith("/cashier"),
       },
-      {
-        href: "/employee",
-        label: "Order",
-        active: pathname.startsWith("/employee"),
-      },
       { label: "Out", logout: true },
     ];
   }
@@ -115,11 +110,13 @@ export function PhoneNav({
       <div
         className={cn(
           "mx-auto grid max-w-md",
-          tabs.length === 3
-            ? "grid-cols-3"
-            : tabs.length === 5
-              ? "grid-cols-5"
-              : "grid-cols-4",
+          tabs.length === 2
+            ? "grid-cols-2"
+            : tabs.length === 3
+              ? "grid-cols-3"
+              : tabs.length === 5
+                ? "grid-cols-5"
+                : "grid-cols-4",
         )}
       >
         {tabs.map((tab) => {
