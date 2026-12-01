@@ -820,6 +820,33 @@ export const seedTables: TableSeat[] = [
   { id: "t6", label: "T6 · Garden", seats: 4, status: "open" },
 ];
 
+/** Seed floor seats — Owner may not delete these (custom tables only). */
+export const SEED_TABLE_IDS = new Set(seedTables.map((t) => t.id));
+
+export function tableShortLabel(label: string): string {
+  return (label.split(" · ")[0] ?? label).trim();
+}
+
+/** Seat status or unpaid order linked by short label / id. */
+export function tableIsBusy(
+  table: TableSeat,
+  orders: { table?: string | null; status: string }[],
+): boolean {
+  if (
+    table.status === "seated" ||
+    table.status === "ordered" ||
+    Boolean(table.orderId)
+  ) {
+    return true;
+  }
+  const short = tableShortLabel(table.label);
+  return orders.some((o) => {
+    if (o.status === "paid" || o.status === "cancelled") return false;
+    if (!o.table) return false;
+    return o.table === short || o.table === table.id;
+  });
+}
+
 export const demoTables = seedTables;
 
 /** Fresh start — no open bills / sales history (bug-hunt baseline). */

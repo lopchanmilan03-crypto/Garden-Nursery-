@@ -14,6 +14,7 @@ import {
 } from "react";
 import {
   OPS_TODAY,
+  SEED_TABLE_IDS,
   authRoleToOpsRole,
   buildDishCostRows,
   createSeedState,
@@ -29,6 +30,8 @@ import {
   profitMarginPct,
   restoreStockForLines,
   stockAlertLevel,
+  tableIsBusy,
+  tableShortLabel,
   withPackStockLinks,
   todayKharcha,
   todaySale,
@@ -230,6 +233,7 @@ type OpsContextValue = {
   addStockItem: (item: StockItem) => void;
   removeStockItem: (id: string) => void;
   addTable: (input: { label: string; seats?: number }) => string | null;
+  /** false reasons: missing | seed | busy */
   removeTable: (id: string) => boolean;
   updateStaff: (id: string, patch: Partial<StaffMember>) => void;
   addStaff: (member: StaffMember) => void;
@@ -1117,7 +1121,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     (input: { label: string; seats?: number }) => {
       const label = input.label.trim().replace(/\s+/g, " ");
       if (!label) return null;
-      const short = label.split(" · ")[0]!.trim();
+      const short = tableShortLabel(label);
       if (!short) return null;
       const seats =
         input.seats != null && Number.isFinite(input.seats) && input.seats > 0
@@ -1126,7 +1130,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       let createdId: string | null = null;
       patch((s) => {
         const taken = s.tables.some((t) => {
-          const existing = t.label.split(" · ")[0]!.trim().toLowerCase();
+          const existing = tableShortLabel(t.label).toLowerCase();
           return (
             existing === short.toLowerCase() ||
             t.label.trim().toLowerCase() === label.toLowerCase()
@@ -1159,18 +1163,9 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       patch((s) => {
         const row = s.tables.find((t) => t.id === id);
         if (!row) return s;
-        const busy =
-          row.status === "seated" ||
-          row.status === "ordered" ||
-          Boolean(row.orderId);
-        if (busy) return s;
-        const openOnTable = s.orders.some((o) => {
-          if (o.status === "paid" || o.status === "cancelled") return false;
-          if (!o.table) return false;
-          const short = row.label.split(" · ")[0];
-          return o.table === short || o.table === row.id;
-        });
-        if (openOnTable) return s;
+        // Keep seed T1–T6 — only custom seats are removable.
+        if (SEED_TABLE_IDS.has(row.id)) return s;
+        if (tableIsBusy(row, s.orders)) return s;
         removed = true;
         return { ...s, tables: s.tables.filter((t) => t.id !== id) };
       });
