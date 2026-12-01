@@ -36,6 +36,8 @@ import {
   todayKharcha,
   todaySale,
   topSellers,
+  DEMO_ROLE_PASSCODES,
+  mergeRolePasscodes,
   sessionForRole,
   withSeedRecipes,
   type AttendanceRecord,
@@ -90,9 +92,10 @@ import {
  * Current durable ops key. Bump only when seed baseline must force a soft
  * refresh — always migrate legacy → current (never delete-first).
  */
-/** Soft-refresh v14: Owner-editable payment QR (eSewa seeded · Khalti upload). */
-const STORAGE_KEY = "garden-restaurant-ops-v14";
+/** Soft-refresh v15: Staff/Kitchen/Cashier role passcodes (Owner 1-tap). */
+const STORAGE_KEY = "garden-restaurant-ops-v15";
 const LEGACY_STORAGE_KEYS = [
+  "garden-restaurant-ops-v14",
   "garden-restaurant-ops-v13",
   "garden-restaurant-ops-v12",
   "garden-restaurant-ops-v11",
@@ -531,6 +534,10 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
         parsed.settings?.paymentQr,
         seed.settings.paymentQr,
       ),
+      rolePasscodes: mergeRolePasscodes(
+        parsed.settings?.rolePasscodes,
+        seed.settings.rolePasscodes ?? undefined,
+      ),
     },
     session: sanitizeSession(parsed.session),
   };
@@ -925,7 +932,16 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     (settingsPatch: Partial<OpsSettings>) =>
       patch((s) => ({
         ...s,
-        settings: { ...s.settings, ...settingsPatch },
+        settings: {
+          ...s.settings,
+          ...settingsPatch,
+          rolePasscodes: settingsPatch.rolePasscodes
+            ? mergeRolePasscodes(
+                settingsPatch.rolePasscodes,
+                mergeRolePasscodes(s.settings.rolePasscodes, DEMO_ROLE_PASSCODES),
+              )
+            : mergeRolePasscodes(s.settings.rolePasscodes, DEMO_ROLE_PASSCODES),
+        },
       })),
     [patch],
   );

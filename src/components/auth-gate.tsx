@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { PhoneNav, PhoneShell } from "@/components/phone-nav";
 import { useOps } from "@/lib/ops-store";
-import type { AuthRole } from "@/lib/demo-data";
+import { ROLE_HOME, type AuthRole } from "@/lib/demo-data";
 
 export function AuthGate({
   allow,
@@ -27,15 +27,7 @@ export function AuthGate({
     }
     if (session.role === "owner") return;
     if (!allow.includes(session.role)) {
-      const home =
-        session.role === "kitchen"
-          ? "/kitchen"
-          : session.role === "cashier"
-            ? "/cashier"
-            : session.role === "staff"
-              ? "/employee"
-              : "/admin";
-      router.replace(home);
+      router.replace(ROLE_HOME[session.role]);
     }
   }, [ready, session, allow, router]);
 

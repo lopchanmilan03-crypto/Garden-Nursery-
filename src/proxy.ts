@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import {
+  ROLE_HOME,
   SESSION_COOKIE,
   canAccessPath,
   isAuthRole,
@@ -10,6 +11,7 @@ import {
  * Soft gate: only redirect when a role cookie is present but not allowed.
  * Missing cookie lets the request through so client AuthGate + localStorage
  * session can complete role-tap navigation (avoids bounce-to-home bug).
+ * Unauthorized roles go to their home (not another section).
  */
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -19,7 +21,7 @@ export function proxy(request: NextRequest) {
   if (canAccessPath(raw, pathname)) return NextResponse.next();
 
   const url = request.nextUrl.clone();
-  url.pathname = "/";
+  url.pathname = ROLE_HOME[raw];
   url.search = "";
   return NextResponse.redirect(url);
 }
