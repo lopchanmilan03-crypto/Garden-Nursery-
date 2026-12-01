@@ -1163,7 +1163,7 @@ export function withSeedRecipes(items: MenuItem[]): MenuItem[] {
 }
 
 const defaultSettings: OpsSettings = {
-  vatEnabled: true,
+  vatEnabled: false,
   vatPercent: 13,
   dayClosingHour: 0,
 };
@@ -2679,19 +2679,21 @@ export function yearSalesTargetSummary(
   return { year, months, maxActual, best, currentKey };
 }
 
-/** Full bill math for cashier — no hand totaling. */
+/** Full bill math for cashier — menu prices only (no VAT). */
 export function orderBillBreakdown(
   order: DemoOrder,
   menu: MenuItem[],
+  // Kept for call-site compatibility; VAT is never applied.
   settings: OpsSettings,
 ): BillBreakdown {
+  void settings;
   if (order.status === "cancelled") {
     return {
       lines: [],
       subtotal: 0,
       discountPct: 0,
       discountAmount: 0,
-      vatPercent: settings.vatPercent,
+      vatPercent: 0,
       vatAmount: 0,
       tip: 0,
       total: 0,
@@ -2712,20 +2714,17 @@ export function orderBillBreakdown(
   const discountPct = order.discountPct ?? 0;
   const discountAmount = +((subtotal * discountPct) / 100).toFixed(2);
   const afterDiscount = subtotal - discountAmount;
-  const vatPercent = settings.vatEnabled ? settings.vatPercent : 0;
-  const vatAmount = settings.vatEnabled
-    ? +((afterDiscount * settings.vatPercent) / 100).toFixed(2)
-    : 0;
+  // Cafe bills use menu prices as-is — never add VAT.
   const tip = order.tip ?? 0;
   return {
     lines,
     subtotal: +subtotal.toFixed(2),
     discountPct,
     discountAmount,
-    vatPercent,
-    vatAmount,
+    vatPercent: 0,
+    vatAmount: 0,
     tip,
-    total: +(afterDiscount + vatAmount + tip).toFixed(2),
+    total: +(afterDiscount + tip).toFixed(2),
   };
 }
 
@@ -2893,5 +2892,5 @@ function buildSeedDayClose(): DayClose {
   return freshDayClose(OPS_TODAY);
 }
 
-/** Matches VAT-aware paySplit of seed paid/served orders. */
+/** Matches paySplit of seed paid/served orders (menu prices, no VAT). */
 export const seedDayClose: DayClose = buildSeedDayClose();

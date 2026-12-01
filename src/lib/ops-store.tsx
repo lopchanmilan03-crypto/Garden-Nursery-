@@ -463,6 +463,8 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
     settings: {
       ...seed.settings,
       ...(parsed.settings ?? {}),
+      // Bills never add VAT — force off even if older local state had it on.
+      vatEnabled: false,
       dayClosingHour:
         parsed.settings?.dayClosingHour ?? seed.settings.dayClosingHour,
     },

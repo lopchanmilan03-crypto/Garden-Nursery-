@@ -357,3 +357,47 @@ body {
   background: var(--garden-leaf);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--garden-leaf) 18%, transparent);
 }
+
+/* Customer bill — paper print (hide ops chrome) */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+
+  .customer-receipt-overlay,
+  .customer-receipt-overlay * {
+    visibility: visible !important;
+  }
+
+  .customer-receipt-overlay {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    background: white !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .customer-receipt-panel,
+  .customer-receipt-scroll {
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+
+  .customer-receipt-actions {
+    display: none !important;
+  }
+
+  .customer-receipt-sheet {
+    box-shadow: none !important;
+    outline: none !important;
+    max-width: none !important;
+    width: 80mm !important;
+    margin: 0 auto !important;
+    overflow: visible !important;
+  }
+}
