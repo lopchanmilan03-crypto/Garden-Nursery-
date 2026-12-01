@@ -51,11 +51,6 @@ function defaultTabs(role: AuthRole | null, pathname: string): NavTab[] {
           pathname.startsWith("/order") ||
           pathname.startsWith("/staff"),
       },
-      {
-        href: "/cashier",
-        label: "Cashier",
-        active: pathname.startsWith("/cashier"),
-      },
       { href: "/employee", label: "Stock", active: false },
       { label: "Out", logout: true },
     ];

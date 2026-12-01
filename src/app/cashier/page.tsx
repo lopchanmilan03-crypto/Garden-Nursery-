@@ -14,7 +14,7 @@ import { cn, formatNpr } from "@/lib/utils";
 
 export default function CashierPage() {
   return (
-    <AuthGate allow={["cashier", "staff", "owner"]}>
+    <AuthGate allow={["cashier", "owner"]}>
       <CashierInner />
     </AuthGate>
   );
@@ -48,22 +48,11 @@ function CashierInner() {
           { href: "/kitchen", label: "Kitchen", active: false },
           { label: "Out", logout: true },
         ]
-      : role === "cashier"
-        ? [
-            { href: "/cashier", label: "Cashier", active: true },
-            { href: "/employee", label: "Order", active: false },
-            { label: "Out", logout: true },
-          ]
-        : [
-            { href: "/employee", label: "Order", active: false },
-            { href: "/cashier", label: "Cashier", active: true },
-            {
-              href: "/employee",
-              label: "Stock",
-              active: false,
-            },
-            { label: "Out", logout: true },
-          ];
+      : [
+          { href: "/cashier", label: "Cashier", active: true },
+          { href: "/employee", label: "Order", active: false },
+          { label: "Out", logout: true },
+        ];
 
   if (!ready) {
     return (

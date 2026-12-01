@@ -1964,7 +1964,7 @@ export function canAccessPath(role: AuthRole, pathname: string): boolean {
     return false;
   }
   if (pathname.startsWith("/cashier")) {
-    return role === "cashier" || role === "staff";
+    return role === "cashier";
   }
   if (
     pathname.startsWith("/employee") ||
