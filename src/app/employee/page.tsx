@@ -38,6 +38,8 @@ function EmployeeInner() {
     placeWaiterOrder,
     settleBill,
     payableTotal,
+    voidOrder,
+    voidLine,
     clockIn,
     clockOut,
     metrics,
@@ -54,6 +56,7 @@ function EmployeeInner() {
   const [paid, setPaid] = useState(false);
   const [payFor, setPayFor] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<CustomerReceiptData | null>(null);
+  const [fixNote, setFixNote] = useState("");
 
   const staffId = state.session?.staffId ?? "st-sita";
   /** Owner (and Cashier on /cashier) settle — Staff takes orders only. */
@@ -91,6 +94,20 @@ function EmployeeInner() {
       ),
     [state.orders],
   );
+
+  const sentOrder = useMemo(
+    () => state.orders.find((o) => o.id === orderId) ?? null,
+    [state.orders, orderId],
+  );
+  const sentLines = sentOrder?.lines ?? [];
+  const sentActive = sentLines.filter((l) => !l.voided);
+  const sentCancelled = sentOrder?.status === "cancelled";
+  const sentLocked =
+    sentOrder?.status === "paid" ||
+    sentOrder?.status === "served" ||
+    paid;
+  const canFixSent = Boolean(orderId) && !sentCancelled && !sentLocked;
+  const sentDue = sentOrder ? payableTotal(sentOrder) : orderTotal;
 
   const onShift = state.attendance.filter(
     (a) =>
@@ -172,12 +189,42 @@ function EmployeeInner() {
   }
 
   function resetOrder() {
-    setStep("seat");
+    setStep("menu");
     setCart({});
     setOrderId("");
     setOrderTotal(0);
     setPaid(false);
+    setFixNote("");
     setCategory("all");
+  }
+
+  function voidSentLine(index: number) {
+    if (!canFixSent) return;
+    voidLine(orderId, index, "Wrong item — staff");
+    setFixNote("Line removed · kitchen board updated");
+  }
+
+  function voidSentOrder() {
+    if (!canFixSent) return;
+    voidOrder(orderId, "Wrong order — staff");
+    setOrderTotal(0);
+    setFixNote("Order voided · kitchen cleared · stock restored if started");
+  }
+
+  function editSentOrder() {
+    if (!canFixSent) return;
+    const nextCart: Record<string, number> = {};
+    for (const line of sentActive) {
+      nextCart[line.menuItemId] =
+        (nextCart[line.menuItemId] ?? 0) + line.qty;
+    }
+    voidOrder(orderId, "Staff edit — resend");
+    setCart(nextCart);
+    setOrderId("");
+    setOrderTotal(0);
+    setPaid(false);
+    setFixNote("");
+    setStep("menu");
   }
 
   if (!ready) {
@@ -369,13 +416,100 @@ function EmployeeInner() {
         {tab === "order" && step === "done" && (
           <section>
             <h1 className="font-[family-name:var(--font-display)] text-[1.75rem] text-[var(--garden-deep)]">
-              Sent to kitchen
+              {sentCancelled ? "Order voided" : "Sent to kitchen"}
             </h1>
             <p className="mt-1 text-sm text-[var(--garden-ink)]/60">
-              {orderId} · {seatLabel} — live on kitchen board
+              {orderId} · {seatLabel}
+              {sentCancelled
+                ? " — cleared from kitchen"
+                : " — live on kitchen board"}
             </p>
+
+            <ul className="mt-4 space-y-2 rounded-2xl bg-white p-3 ring-1 ring-[var(--garden-leaf)]/10">
+              {sentLines.length === 0 ? (
+                <li className="px-1 py-3 text-center text-sm text-[var(--garden-ink)]/50">
+                  No lines on this order
+                </li>
+              ) : (
+                sentLines.map((line, index) => {
+                  const unit =
+                    state.menuItems.find((m) => m.id === line.menuItemId)
+                      ?.price ?? 0;
+                  const lineTotal = unit * line.qty;
+                  return (
+                    <li
+                      key={`${line.menuItemId}-${index}`}
+                      className={cn(
+                        "flex items-center gap-2 rounded-xl px-2 py-2",
+                        line.voided && "opacity-45",
+                      )}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p
+                          className={cn(
+                            "truncate font-medium text-[var(--garden-deep)]",
+                            line.voided && "line-through",
+                          )}
+                        >
+                          {line.name} ×{line.qty}
+                        </p>
+                        <p className="text-sm tabular-nums text-[var(--garden-leaf)]">
+                          {formatNpr(lineTotal)}
+                          {line.voided ? " · voided" : ""}
+                        </p>
+                      </div>
+                      {!line.voided && canFixSent ? (
+                        <button
+                          type="button"
+                          onClick={() => voidSentLine(index)}
+                          className="min-h-11 shrink-0 rounded-xl bg-[var(--garden-fog)] px-3 text-sm font-semibold text-[var(--garden-deep)]"
+                        >
+                          Void
+                        </button>
+                      ) : null}
+                    </li>
+                  );
+                })
+              )}
+              {sentActive.length > 0 ? (
+                <li className="flex items-center justify-between border-t border-[var(--garden-leaf)]/10 px-2 pt-3 text-sm font-semibold text-[var(--garden-deep)]">
+                  <span>Total</span>
+                  <span className="tabular-nums">{formatNpr(sentDue)}</span>
+                </li>
+              ) : null}
+            </ul>
+
+            {fixNote ? (
+              <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-center text-xs font-medium text-amber-950">
+                {fixNote}
+              </p>
+            ) : null}
+
+            {canFixSent ? (
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={editSentOrder}
+                  className="flex min-h-12 items-center justify-center rounded-2xl bg-[var(--garden-fog)] text-sm font-semibold text-[var(--garden-deep)]"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={voidSentOrder}
+                  className="flex min-h-12 items-center justify-center rounded-2xl bg-red-50 text-sm font-semibold text-red-900 ring-1 ring-red-200"
+                >
+                  Void order
+                </button>
+              </div>
+            ) : sentLocked && !sentCancelled ? (
+              <p className="mt-3 rounded-xl bg-[var(--garden-fog)] px-3 py-2 text-center text-xs text-[var(--garden-ink)]/60">
+                Too far along to edit — ask kitchen / cashier
+              </p>
+            ) : null}
+
             {canCollectPay ? (
-              !paid ? (
+              !paid && !sentCancelled && sentActive.length > 0 ? (
                 <div className="mt-5 space-y-3 rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
                   <p className="font-semibold text-[var(--garden-deep)]">
                     Collect now? (or hand to admin)
@@ -390,7 +524,7 @@ function EmployeeInner() {
                     }}
                     className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-gold)] text-base font-semibold text-[var(--garden-deep)]"
                   >
-                    Pay {formatNpr(orderTotal)}
+                    Pay {formatNpr(sentDue)}
                   </button>
                   <button
                     type="button"
@@ -400,11 +534,18 @@ function EmployeeInner() {
                     Leave as open bill
                   </button>
                 </div>
-              ) : (
+              ) : paid ? (
                 <p className="mt-5 rounded-2xl bg-emerald-50 px-4 py-5 text-center text-sm text-emerald-950 ring-1 ring-emerald-200">
                   Paid
                 </p>
-              )
+              ) : null
+            ) : sentCancelled ? (
+              <p className="mt-5 rounded-2xl bg-white px-4 py-5 text-center text-sm text-[var(--garden-ink)]/70 ring-1 ring-[var(--garden-leaf)]/10">
+                Nothing for cashier — order voided
+                <span className="mt-1 block text-xs text-[var(--garden-ink)]/45">
+                  Same table? New order again anytime
+                </span>
+              </p>
             ) : (
               <p className="mt-5 rounded-2xl bg-white px-4 py-5 text-center text-sm text-[var(--garden-ink)]/70 ring-1 ring-[var(--garden-leaf)]/10">
                 Open bill · cashier settles

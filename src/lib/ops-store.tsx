@@ -1295,10 +1295,11 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           status === "preparing" ||
           status === "ready" ||
           status === "bumped";
-        const lines =
+        const lines = (
           ticket.lines?.length
             ? ticket.lines
-            : (linkedOrder?.lines ?? []).filter((l) => !l.voided);
+            : (linkedOrder?.lines ?? [])
+        ).filter((l) => !l.voided);
         const shouldDeduct =
           consuming &&
           lines.length > 0 &&
@@ -1391,7 +1392,14 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     (orderId: string, reason: string) =>
       patch((s) => {
         const order = s.orders.find((o) => o.id === orderId);
-        if (!order || order.status === "cancelled") return s;
+        if (
+          !order ||
+          order.status === "cancelled" ||
+          order.status === "paid" ||
+          order.status === "served"
+        ) {
+          return s;
+        }
         const linesToRestore =
           order.stockDeducted && order.lines?.length
             ? order.lines.filter((l) => !l.voided)
@@ -1405,9 +1413,15 @@ export function OpsProvider({ children }: { children: ReactNode }) {
               s.dishCostRecipes,
             )
           : s.stock;
+        const tables = s.tables.map((t) =>
+          t.orderId === orderId
+            ? { ...t, status: "open" as const, orderId: undefined }
+            : t,
+        );
         return {
           ...s,
           stock,
+          tables,
           orders: s.orders.map((o) =>
             o.id === orderId
               ? {
@@ -1445,36 +1459,88 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     (orderId: string, lineIndex: number, reason: string) =>
       patch((s) => {
         const order = s.orders.find((o) => o.id === orderId);
-        if (!order?.lines?.[lineIndex] || order.lines[lineIndex].voided) {
+        if (
+          !order ||
+          order.status === "cancelled" ||
+          order.status === "paid" ||
+          order.status === "served" ||
+          !order.lines?.[lineIndex] ||
+          order.lines[lineIndex].voided
+        ) {
           return s;
         }
         const line = order.lines[lineIndex];
-        const stock =
-          order.stockDeducted
-            ? restoreStockForLines(
-                s.stock,
-                s.menuItems,
-                [line],
-                s.ingredientPacks,
-                s.dishCostRecipes,
-              )
-            : s.stock;
+        const stock = order.stockDeducted
+          ? restoreStockForLines(
+              s.stock,
+              s.menuItems,
+              [line],
+              s.ingredientPacks,
+              s.dishCostRecipes,
+            )
+          : s.stock;
+        const lines = order.lines.map((l, i) =>
+          i === lineIndex ? { ...l, voided: true, voidReason: reason } : l,
+        );
+        const active = lines.filter((l) => !l.voided);
+        const allVoided = active.length === 0;
+        const nextTotal = orderSubtotal({ ...order, lines }, s.menuItems);
+        const tables = allVoided
+          ? s.tables.map((t) =>
+              t.orderId === orderId
+                ? { ...t, status: "open" as const, orderId: undefined }
+                : t,
+            )
+          : s.tables;
         return {
           ...s,
           stock,
+          tables,
           orders: s.orders.map((o) => {
-            if (o.id !== orderId || !o.lines) return o;
-            const lines = o.lines.map((l, i) =>
-              i === lineIndex ? { ...l, voided: true, voidReason: reason } : l,
-            );
-            const items = lines
-              .filter((l) => !l.voided)
-              .map((l) => `${l.name} ×${l.qty}`);
+            if (o.id !== orderId) return o;
             return {
               ...o,
               lines,
-              items,
-              total: orderSubtotal({ ...o, lines }, s.menuItems),
+              items: active.map((l) => `${l.name} ×${l.qty}`),
+              total: nextTotal,
+              ...(allVoided
+                ? {
+                    status: "cancelled" as const,
+                    voidReason: reason,
+                    stockDeducted: false,
+                  }
+                : {}),
+            };
+          }),
+          kitchenTickets: s.kitchenTickets.map((t) => {
+            const linked =
+              t.orderId === orderId ||
+              (!t.orderId &&
+                t.placedAt === order.placedAt &&
+                t.guest === order.guest);
+            if (!linked) return t;
+            const ticketLines = (t.lines ?? []).map((l, i) =>
+              i === lineIndex ? { ...l, voided: true, voidReason: reason } : l,
+            );
+            if (allVoided) {
+              return {
+                ...t,
+                lines: ticketLines,
+                total: 0,
+                status: "bumped" as const,
+                notes: `VOID: ${reason}`,
+              };
+            }
+            const voidNote = `Line void: ${line.name}`;
+            const notes =
+              !t.notes || t.notes.startsWith("VOID") || t.notes.startsWith("Line void")
+                ? voidNote
+                : `${t.notes} · ${voidNote}`;
+            return {
+              ...t,
+              lines: ticketLines,
+              total: nextTotal,
+              notes,
             };
           }),
         };
