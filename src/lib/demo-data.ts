@@ -105,6 +105,9 @@ export type KitchenTicket = {
   placedAt: string;
   total: number;
   notes?: string;
+  /** Staff verified the ticket after send — kitchen shows Confirmed badge */
+  staffConfirmed?: boolean;
+  staffConfirmedAt?: string;
 };
 
 export type BillSplit = {
@@ -133,6 +136,9 @@ export type DemoOrder = {
   splits?: BillSplit[];
   source?: "waiter" | "guest";
   stockDeducted?: boolean;
+  /** Staff verified lines after kitchen send */
+  staffConfirmed?: boolean;
+  staffConfirmedAt?: string;
 };
 
 export type TableSeat = {

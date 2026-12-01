@@ -112,9 +112,11 @@ function KitchenInner() {
                   "animate-rise rounded-2xl bg-white p-4 ring-1",
                   ticket.status === "ready"
                     ? "bg-emerald-50/40 ring-emerald-300/70"
-                    : ticket.status === "queued"
-                      ? "ring-[var(--garden-gold)]/50"
-                      : "ring-[var(--garden-leaf)]/10",
+                    : ticket.staffConfirmed
+                      ? "ring-[var(--garden-leaf)]/55"
+                      : ticket.status === "queued"
+                        ? "ring-[var(--garden-gold)]/50"
+                        : "ring-[var(--garden-leaf)]/10",
                 )}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -126,9 +128,20 @@ function KitchenInner() {
                       {ticket.placedAt} · {ticket.waiter}
                     </p>
                   </div>
-                  <span className="rounded-full bg-[var(--garden-fog)] px-2.5 py-1 text-xs font-semibold">
-                    {statusLabel[ticket.status] ?? ticket.status}
-                  </span>
+                  <div className="flex flex-col items-end gap-1">
+                    <span className="rounded-full bg-[var(--garden-fog)] px-2.5 py-1 text-xs font-semibold">
+                      {statusLabel[ticket.status] ?? ticket.status}
+                    </span>
+                    {ticket.staffConfirmed ? (
+                      <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-950">
+                        Confirmed
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-950 ring-1 ring-amber-200/80">
+                        Awaiting staff
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <ul className="mt-3 space-y-1 border-t border-[var(--garden-leaf)]/10 pt-3 text-sm">
                   {ticket.lines

@@ -245,6 +245,8 @@ type OpsContextValue = {
   applyDiscount: (orderId: string, discountPct: number) => void;
   voidOrder: (orderId: string, reason: string) => void;
   voidLine: (orderId: string, lineIndex: number, reason: string) => void;
+  /** Staff verifies a sent ticket — kitchen board shows Confirmed */
+  confirmStaffOrder: (orderId: string) => void;
   splitBill: (
     orderId: string,
     mode: "seats" | "amount",
@@ -1440,6 +1442,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
                   status: "cancelled" as const,
                   voidReason: reason,
                   stockDeducted: false,
+                  staffConfirmed: false,
+                  staffConfirmedAt: undefined,
                   lines: (o.lines ?? []).map((l) => ({
                     ...l,
                     voided: true,
@@ -1459,6 +1463,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
               ...t,
               status: "bumped" as const,
               notes: `VOID: ${reason}`,
+              staffConfirmed: false,
+              staffConfirmedAt: undefined,
             };
           }),
         };
@@ -1519,6 +1525,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
                     status: "cancelled" as const,
                     voidReason: reason,
                     stockDeducted: false,
+                    staffConfirmed: false,
+                    staffConfirmedAt: undefined,
                   }
                 : {}),
             };
@@ -1540,6 +1548,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
                 total: 0,
                 status: "bumped" as const,
                 notes: `VOID: ${reason}`,
+                staffConfirmed: false,
+                staffConfirmedAt: undefined,
               };
             }
             const voidNote = `Line void: ${line.name}`;
@@ -1554,6 +1564,57 @@ export function OpsProvider({ children }: { children: ReactNode }) {
               notes,
             };
           }),
+        };
+      }),
+    [patch],
+  );
+
+  const confirmStaffOrder = useCallback(
+    (orderId: string) =>
+      patch((s) => {
+        const order = s.orders.find((o) => o.id === orderId);
+        if (
+          !order ||
+          order.staffConfirmed ||
+          order.status === "cancelled" ||
+          order.status === "paid" ||
+          order.status === "served"
+        ) {
+          return s;
+        }
+        const activeLines = (order.lines ?? []).filter((l) => !l.voided);
+        if (activeLines.length === 0) return s;
+        const linkedTickets = s.kitchenTickets.filter((t) => {
+          const linked =
+            t.orderId === orderId ||
+            (!t.orderId &&
+              t.placedAt === order.placedAt &&
+              t.guest === order.guest);
+          return linked && t.status !== "bumped";
+        });
+        if (linkedTickets.length === 0) return s;
+        const confirmedAt = nowTime();
+        const linkedIds = new Set(linkedTickets.map((t) => t.id));
+        return {
+          ...s,
+          orders: s.orders.map((o) =>
+            o.id === orderId
+              ? {
+                  ...o,
+                  staffConfirmed: true,
+                  staffConfirmedAt: confirmedAt,
+                }
+              : o,
+          ),
+          kitchenTickets: s.kitchenTickets.map((t) =>
+            linkedIds.has(t.id)
+              ? {
+                  ...t,
+                  staffConfirmed: true,
+                  staffConfirmedAt: confirmedAt,
+                }
+              : t,
+          ),
         };
       }),
     [patch],
@@ -1935,6 +1996,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       applyDiscount,
       voidOrder,
       voidLine,
+      confirmStaffOrder,
       splitBill,
       paySplitPart,
       clockIn,
@@ -1983,6 +2045,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       applyDiscount,
       voidOrder,
       voidLine,
+      confirmStaffOrder,
       splitBill,
       paySplitPart,
       clockIn,

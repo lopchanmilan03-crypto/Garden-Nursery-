@@ -40,6 +40,7 @@ function EmployeeInner() {
     payableTotal,
     voidOrder,
     voidLine,
+    confirmStaffOrder,
     clockIn,
     clockOut,
     metrics,
@@ -102,11 +103,17 @@ function EmployeeInner() {
   const sentLines = sentOrder?.lines ?? [];
   const sentActive = sentLines.filter((l) => !l.voided);
   const sentCancelled = sentOrder?.status === "cancelled";
+  const sentConfirmed = Boolean(sentOrder?.staffConfirmed);
   const sentLocked =
     sentOrder?.status === "paid" ||
     sentOrder?.status === "served" ||
     paid;
-  const canFixSent = Boolean(orderId) && !sentCancelled && !sentLocked;
+  /** Void until kitchen serves / paid — still allowed after staff confirm. */
+  const canVoidSent = Boolean(orderId) && !sentCancelled && !sentLocked;
+  /** Edit (void+resend) only before staff confirms the ticket. */
+  const canEditSent = canVoidSent && !sentConfirmed;
+  const canConfirmSent =
+    canVoidSent && !sentConfirmed && sentActive.length > 0;
   const sentDue = sentOrder ? payableTotal(sentOrder) : orderTotal;
 
   const onShift = state.attendance.filter(
@@ -199,20 +206,20 @@ function EmployeeInner() {
   }
 
   function voidSentLine(index: number) {
-    if (!canFixSent) return;
+    if (!canVoidSent) return;
     voidLine(orderId, index, "Wrong item — staff");
     setFixNote("Line removed · kitchen board updated");
   }
 
   function voidSentOrder() {
-    if (!canFixSent) return;
+    if (!canVoidSent) return;
     voidOrder(orderId, "Wrong order — staff");
     setOrderTotal(0);
     setFixNote("Order voided · kitchen cleared · stock restored if started");
   }
 
   function editSentOrder() {
-    if (!canFixSent) return;
+    if (!canEditSent) return;
     const nextCart: Record<string, number> = {};
     for (const line of sentActive) {
       nextCart[line.menuItemId] =
@@ -225,6 +232,12 @@ function EmployeeInner() {
     setPaid(false);
     setFixNote("");
     setStep("menu");
+  }
+
+  function confirmSentOrder() {
+    if (!canConfirmSent) return;
+    confirmStaffOrder(orderId);
+    setFixNote("Confirmed · kitchen sees verified ticket");
   }
 
   if (!ready) {
@@ -458,7 +471,7 @@ function EmployeeInner() {
                           {line.voided ? " · voided" : ""}
                         </p>
                       </div>
-                      {!line.voided && canFixSent ? (
+                      {!line.voided && canVoidSent ? (
                         <button
                           type="button"
                           onClick={() => voidSentLine(index)}
@@ -485,15 +498,21 @@ function EmployeeInner() {
               </p>
             ) : null}
 
-            {canFixSent ? (
+            {canVoidSent ? (
               <div className="mt-3 grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={editSentOrder}
-                  className="flex min-h-12 items-center justify-center rounded-2xl bg-[var(--garden-fog)] text-sm font-semibold text-[var(--garden-deep)]"
-                >
-                  Edit
-                </button>
+                {canEditSent ? (
+                  <button
+                    type="button"
+                    onClick={editSentOrder}
+                    className="flex min-h-12 items-center justify-center rounded-2xl bg-[var(--garden-fog)] text-sm font-semibold text-[var(--garden-deep)]"
+                  >
+                    Edit
+                  </button>
+                ) : (
+                  <p className="flex min-h-12 items-center justify-center rounded-2xl bg-[var(--garden-fog)] px-2 text-center text-xs text-[var(--garden-ink)]/55">
+                    Edit locked after confirm
+                  </p>
+                )}
                 <button
                   type="button"
                   onClick={voidSentOrder}
@@ -505,6 +524,23 @@ function EmployeeInner() {
             ) : sentLocked && !sentCancelled ? (
               <p className="mt-3 rounded-xl bg-[var(--garden-fog)] px-3 py-2 text-center text-xs text-[var(--garden-ink)]/60">
                 Too far along to edit — ask kitchen / cashier
+              </p>
+            ) : null}
+
+            {canConfirmSent ? (
+              <button
+                type="button"
+                onClick={confirmSentOrder}
+                className="mt-3 flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-leaf)] text-base font-semibold text-white"
+              >
+                Confirm
+              </button>
+            ) : sentConfirmed && !sentCancelled && !sentLocked ? (
+              <p className="mt-3 rounded-2xl bg-emerald-50 px-4 py-3 text-center text-sm font-semibold text-emerald-950 ring-1 ring-emerald-200">
+                Confirmed · kitchen notified
+                {sentOrder?.staffConfirmedAt
+                  ? ` · ${sentOrder.staffConfirmedAt}`
+                  : ""}
               </p>
             ) : null}
 
