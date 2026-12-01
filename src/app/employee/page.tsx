@@ -48,6 +48,8 @@ function EmployeeInner() {
   const [payFor, setPayFor] = useState<string | null>(null);
 
   const staffId = state.session?.staffId ?? "st-sita";
+  /** Owner (and Cashier on /cashier) settle — Staff takes orders only. */
+  const canCollectPay = state.session?.role === "owner";
   const myAttendance = state.attendance.find(
     (a) => a.staffId === staffId && a.date === OPS_TODAY,
   );
@@ -95,11 +97,6 @@ function EmployeeInner() {
       label: "Order",
       active: tab === "order",
       onClick: () => setTab("order"),
-    },
-    {
-      label: "Cashier",
-      href: "/cashier",
-      active: false,
     },
     {
       label: "Stock",
@@ -369,34 +366,43 @@ function EmployeeInner() {
             <p className="mt-1 text-sm text-[var(--garden-ink)]/60">
               {orderId} · {seatLabel} — live on kitchen board
             </p>
-            {!paid ? (
-              <div className="mt-5 space-y-3 rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
-                <p className="font-semibold text-[var(--garden-deep)]">
-                  Collect now? (or hand to admin)
+            {canCollectPay ? (
+              !paid ? (
+                <div className="mt-5 space-y-3 rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
+                  <p className="font-semibold text-[var(--garden-deep)]">
+                    Collect now? (or hand to admin)
+                  </p>
+                  <PayMethods value={payMethod} onChange={setPayMethod} />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!orderId) return;
+                      settleBill(orderId, payMethod, 0);
+                      setPaid(true);
+                    }}
+                    className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-gold)] text-base font-semibold text-[var(--garden-deep)]"
+                  >
+                    Pay {formatNpr(orderTotal)}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab("bills")}
+                    className="block w-full py-1 text-center text-sm text-[var(--garden-leaf)]"
+                  >
+                    Leave as open bill
+                  </button>
+                </div>
+              ) : (
+                <p className="mt-5 rounded-2xl bg-emerald-50 px-4 py-5 text-center text-sm text-emerald-950 ring-1 ring-emerald-200">
+                  Paid
                 </p>
-                <PayMethods value={payMethod} onChange={setPayMethod} />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!orderId) return;
-                    settleBill(orderId, payMethod, 0);
-                    setPaid(true);
-                  }}
-                  className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-gold)] text-base font-semibold text-[var(--garden-deep)]"
-                >
-                  Pay {formatNpr(orderTotal)}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab("bills")}
-                  className="block w-full py-1 text-center text-sm text-[var(--garden-leaf)]"
-                >
-                  Leave as open bill
-                </button>
-              </div>
+              )
             ) : (
-              <p className="mt-5 rounded-2xl bg-emerald-50 px-4 py-5 text-center text-sm text-emerald-950 ring-1 ring-emerald-200">
-                Paid
+              <p className="mt-5 rounded-2xl bg-white px-4 py-5 text-center text-sm text-[var(--garden-ink)]/70 ring-1 ring-[var(--garden-leaf)]/10">
+                Open bill · cashier settles
+                <span className="mt-1 block text-xs text-[var(--garden-ink)]/45">
+                  Same table? New order again anytime
+                </span>
               </p>
             )}
             <button
@@ -553,28 +559,37 @@ function EmployeeInner() {
                         {formatNpr(due)}
                       </p>
                     </div>
-                    {!open ? (
-                      <button
-                        type="button"
-                        className="mt-4 flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-deep)] text-base font-semibold text-white"
-                        onClick={() => setPayFor(order.id)}
-                      >
-                        Take payment
-                      </button>
-                    ) : (
-                      <div className="mt-3 space-y-2">
-                        <PayMethods value={payMethod} onChange={setPayMethod} />
+                    {canCollectPay ? (
+                      !open ? (
                         <button
                           type="button"
-                          className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-gold)] text-base font-semibold text-[var(--garden-deep)]"
-                          onClick={() => {
-                            settleBill(order.id, payMethod, 0);
-                            setPayFor(null);
-                          }}
+                          className="mt-4 flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-deep)] text-base font-semibold text-white"
+                          onClick={() => setPayFor(order.id)}
                         >
-                          Confirm {formatNpr(due)}
+                          Take payment
                         </button>
-                      </div>
+                      ) : (
+                        <div className="mt-3 space-y-2">
+                          <PayMethods
+                            value={payMethod}
+                            onChange={setPayMethod}
+                          />
+                          <button
+                            type="button"
+                            className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-gold)] text-base font-semibold text-[var(--garden-deep)]"
+                            onClick={() => {
+                              settleBill(order.id, payMethod, 0);
+                              setPayFor(null);
+                            }}
+                          >
+                            Confirm {formatNpr(due)}
+                          </button>
+                        </div>
+                      )
+                    ) : (
+                      <p className="mt-3 text-center text-sm text-[var(--garden-ink)]/50">
+                        Cashier settles
+                      </p>
                     )}
                   </article>
                 );

@@ -1,5 +1,5 @@
 /* Garden Restaurant Ops — installable PWA shell cache */
-const CACHE = "garden-ops-v6";
+const CACHE = "garden-ops-v7";
 const PRECACHE = [
   "/",
   "/admin",
