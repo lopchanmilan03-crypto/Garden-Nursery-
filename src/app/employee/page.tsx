@@ -45,6 +45,7 @@ function EmployeeInner() {
     clockOut,
     metrics,
     ready,
+    addTable,
   } = useOps();
   const [tab, setTab] = useState<Tab>("order");
   const [step, setStep] = useState<Step>("seat");
@@ -58,6 +59,9 @@ function EmployeeInner() {
   const [payFor, setPayFor] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<CustomerReceiptData | null>(null);
   const [fixNote, setFixNote] = useState("");
+  const [addingTable, setAddingTable] = useState(false);
+  const [newTableLabel, setNewTableLabel] = useState("");
+  const [tableAddError, setTableAddError] = useState("");
 
   const staffId = state.session?.staffId ?? "st-sita";
   /** Owner (and Cashier on /cashier) settle — Staff takes orders only. */
@@ -344,6 +348,72 @@ function EmployeeInner() {
                 );
               })}
             </div>
+            {addingTable ? (
+              <div className="mt-3 space-y-2 rounded-2xl bg-white p-3 ring-1 ring-[var(--garden-leaf)]/12">
+                <p className="text-sm font-semibold text-[var(--garden-deep)]">
+                  Add table
+                </p>
+                <input
+                  className="h-12 w-full rounded-xl border border-[var(--garden-leaf)]/15 bg-[var(--garden-fog)] px-3 text-base font-semibold text-[var(--garden-deep)]"
+                  placeholder="T7 or Patio 2"
+                  value={newTableLabel}
+                  onChange={(e) => {
+                    setNewTableLabel(e.target.value);
+                    if (tableAddError) setTableAddError("");
+                  }}
+                  aria-label="New table name"
+                  autoFocus
+                />
+                {tableAddError ? (
+                  <p className="text-xs font-medium text-red-700">
+                    {tableAddError}
+                  </p>
+                ) : null}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const trimmed = newTableLabel.trim();
+                      if (!trimmed) {
+                        setTableAddError("Enter a name like T7 or Patio 2");
+                        return;
+                      }
+                      const id = addTable({ label: trimmed });
+                      if (!id) {
+                        setTableAddError("That table already exists");
+                        return;
+                      }
+                      setTableId(id);
+                      setNewTableLabel("");
+                      setTableAddError("");
+                      setAddingTable(false);
+                    }}
+                    className="flex min-h-12 flex-1 items-center justify-center rounded-xl bg-[var(--garden-deep)] text-sm font-semibold text-white"
+                  >
+                    Save table
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddingTable(false);
+                      setNewTableLabel("");
+                      setTableAddError("");
+                    }}
+                    className="min-h-12 rounded-xl px-4 text-sm font-medium text-[var(--garden-leaf)]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAddingTable(true)}
+                className="mt-3 flex min-h-12 w-full items-center justify-center rounded-2xl border border-dashed border-[var(--garden-leaf)]/30 bg-white text-sm font-semibold text-[var(--garden-leaf)]"
+              >
+                + Add table
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setStep("menu")}

@@ -45,6 +45,10 @@ const StockItemsPanel = dynamic(
     import("@/components/stock-items-panel").then((m) => m.StockItemsPanel),
   { loading: () => panelFallback },
 );
+const TablesPanel = dynamic(
+  () => import("@/components/tables-panel").then((m) => m.TablesPanel),
+  { loading: () => panelFallback },
+);
 
 const tabs = [
   { id: "dash", label: "Dash" },
@@ -54,6 +58,7 @@ const tabs = [
   { id: "pay", label: "Payables" },
   { id: "exp", label: "Expenses" },
   { id: "stock", label: "Stock" },
+  { id: "tables", label: "Tables" },
   { id: "staff", label: "Staff" },
   { id: "reports", label: "Reports" },
   { id: "more", label: "More" },
@@ -148,6 +153,7 @@ function AdminInner() {
         "exp",
         "cost",
         "food",
+        "tables",
         "staff",
         "reports",
         "more",
@@ -834,6 +840,8 @@ function AdminInner() {
 
         {tab === "stock" && <StockItemsPanel />}
 
+        {tab === "tables" && <TablesPanel />}
+
         {tab === "staff" && (
           <>
             <h2 className="font-[family-name:var(--font-display)] text-2xl text-[var(--garden-deep)]">
@@ -975,6 +983,7 @@ function AdminInner() {
                   ["cost", "Cost / Targets"],
                   ["pay", "Payables"],
                   ["exp", "Expenses"],
+                  ["tables", "Tables"],
                   ["staff", "Attendance"],
                   ["reports", "Reports"],
                 ] as const
