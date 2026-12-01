@@ -76,6 +76,7 @@ import {
   type Role,
   type StaffMember,
   type StockItem,
+  type TableSeat,
   type Vendor,
 } from "@/lib/demo-data";
 
@@ -228,6 +229,8 @@ type OpsContextValue = {
   updateStock: (id: string, patch: Partial<StockItem>) => void;
   addStockItem: (item: StockItem) => void;
   removeStockItem: (id: string) => void;
+  addTable: (input: { label: string; seats?: number }) => string | null;
+  removeTable: (id: string) => boolean;
   updateStaff: (id: string, patch: Partial<StaffMember>) => void;
   addStaff: (member: StaffMember) => void;
   updateExpenseCategory: (id: string, patch: Partial<ExpenseCategory>) => void;
@@ -460,6 +463,9 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
     seed.monthlyOverheads,
   );
 
+  // Custom tables persist as-is; seed T1–T6 only when nothing saved yet.
+  const tables = parsed.tables?.length ? parsed.tables : seed.tables;
+
   const dayHistory = parsed.dayHistory?.length
     ? parsed.dayHistory
     : seed.dayHistory;
@@ -483,6 +489,7 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
     menuItems,
     staff,
     stock,
+    tables,
     attendance: parsed.attendance?.length
       ? parsed.attendance
       : seed.attendance,
@@ -1103,6 +1110,72 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           };
         }),
       })),
+    [patch],
+  );
+
+  const addTable = useCallback(
+    (input: { label: string; seats?: number }) => {
+      const label = input.label.trim().replace(/\s+/g, " ");
+      if (!label) return null;
+      const short = label.split(" · ")[0]!.trim();
+      if (!short) return null;
+      const seats =
+        input.seats != null && Number.isFinite(input.seats) && input.seats > 0
+          ? Math.floor(input.seats)
+          : 4;
+      let createdId: string | null = null;
+      patch((s) => {
+        const taken = s.tables.some((t) => {
+          const existing = t.label.split(" · ")[0]!.trim().toLowerCase();
+          return (
+            existing === short.toLowerCase() ||
+            t.label.trim().toLowerCase() === label.toLowerCase()
+          );
+        });
+        if (taken) return s;
+        const slug =
+          short
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-|-$/g, "") || "table";
+        const id = `t-${slug}-${Date.now().toString(36)}`;
+        const row: TableSeat = {
+          id,
+          label,
+          seats,
+          status: "open",
+        };
+        createdId = id;
+        return { ...s, tables: [...s.tables, row] };
+      });
+      return createdId;
+    },
+    [patch],
+  );
+
+  const removeTable = useCallback(
+    (id: string) => {
+      let removed = false;
+      patch((s) => {
+        const row = s.tables.find((t) => t.id === id);
+        if (!row) return s;
+        const busy =
+          row.status === "seated" ||
+          row.status === "ordered" ||
+          Boolean(row.orderId);
+        if (busy) return s;
+        const openOnTable = s.orders.some((o) => {
+          if (o.status === "paid" || o.status === "cancelled") return false;
+          if (!o.table) return false;
+          const short = row.label.split(" · ")[0];
+          return o.table === short || o.table === row.id;
+        });
+        if (openOnTable) return s;
+        removed = true;
+        return { ...s, tables: s.tables.filter((t) => t.id !== id) };
+      });
+      return removed;
+    },
     [patch],
   );
 
@@ -1979,6 +2052,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       updateStock,
       addStockItem,
       removeStockItem,
+      addTable,
+      removeTable,
       updateStaff,
       addStaff,
       updateExpenseCategory,
@@ -2028,6 +2103,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       updateStock,
       addStockItem,
       removeStockItem,
+      addTable,
+      removeTable,
       updateStaff,
       addStaff,
       updateExpenseCategory,
