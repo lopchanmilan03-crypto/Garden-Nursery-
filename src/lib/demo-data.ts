@@ -850,7 +850,9 @@ export function isAuthRole(value: string): value is AuthRole {
   );
 }
 
-export function roleRequiresPasscode(role: AuthRole): boolean {
+export function roleRequiresPasscode(
+  role: AuthRole,
+): role is Exclude<AuthRole, "owner"> {
   return role !== "owner";
 }
 
@@ -861,7 +863,7 @@ export function checkRolePasscode(
   passcodes: RolePasscodes = DEMO_ROLE_PASSCODES,
 ): boolean {
   if (role === "owner") return true;
-  return passcodes[role] === code;
+  return passcodes[role] === code.trim();
 }
 
 export const OPS_TODAY = "2026-11-28";

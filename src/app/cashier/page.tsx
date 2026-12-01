@@ -60,7 +60,6 @@ function CashierInner() {
         ]
       : [
           { href: "/cashier", label: "Cashier", active: true },
-          { href: "/employee", label: "Order", active: false },
           { label: "Out", logout: true },
         ];
 
