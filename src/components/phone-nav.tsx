@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useOps } from "@/lib/ops-store";
 import { cn } from "@/lib/utils";
 import type { AuthRole } from "@/lib/demo-data";
@@ -92,7 +92,6 @@ export function PhoneNav({
   className?: string;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   const { state, logout } = useOps();
   const role = state.session?.role ?? null;
   const dark = tone === "dark";
@@ -100,7 +99,8 @@ export function PhoneNav({
 
   async function handleLogout() {
     await logout();
-    router.replace("/");
+    // Hard replace so iOS/PWA does not restore a bfcache half-session role page.
+    window.location.replace("/");
   }
 
   return (

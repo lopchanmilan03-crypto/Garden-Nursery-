@@ -20,6 +20,8 @@ export function AuthGate({
   useEffect(() => {
     if (!ready) return;
     if (!session) {
+      // Soft replace only — Out already hard-replaces after logout finishes.
+      // Hard replace here would abort the in-flight cookie DELETE.
       router.replace("/");
       return;
     }
