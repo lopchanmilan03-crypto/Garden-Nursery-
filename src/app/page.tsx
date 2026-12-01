@@ -8,11 +8,11 @@ import {
 } from "@/components/garden-splash";
 import { PhoneShell } from "@/components/phone-nav";
 import {
-  DEMO_ROLE_PASSCODES,
   ROLE_HOME,
   checkRolePasscode,
-  mergeRolePasscodes,
+  normalizeRolePasscodes,
   restaurant,
+  rolePasscodeIsSet,
   roleProfiles,
   roleRequiresPasscode,
   type AuthRole,
@@ -58,10 +58,7 @@ export default function LoginPage() {
     !splashDismissed &&
     !hasSeenSplash();
 
-  const rolePasscodes = mergeRolePasscodes(
-    state.settings.rolePasscodes,
-    DEMO_ROLE_PASSCODES,
-  );
+  const rolePasscodes = normalizeRolePasscodes(state.settings.rolePasscodes);
 
   // iOS edge-swipe / bfcache restores this page with navigating/busy stuck true
   // and a leftover role session — role taps no-op until force-quit. Clear that.
@@ -145,6 +142,12 @@ export default function LoginPage() {
 
   async function submitPasscode() {
     if (!pendingRole || busy || navigating.current) return;
+    if (!rolePasscodeIsSet(rolePasscodes, pendingRole)) {
+      setPasscode("");
+      setError("Passcode not set — ask Owner (More)");
+      passcodeInputRef.current?.focus();
+      return;
+    }
     if (!checkRolePasscode(pendingRole, passcode, rolePasscodes)) {
       setPasscode("");
       setError("Wrong passcode — try again");
@@ -207,11 +210,9 @@ export default function LoginPage() {
                   Enter as {labels[pendingRole]}
                 </p>
                 <p className="mt-1 text-xs text-[var(--garden-ink)]/55">
-                  Demo seed:{" "}
-                  <span className="font-mono">
-                    {DEMO_ROLE_PASSCODES[pendingRole]}
-                  </span>
-                  {" · "}Owner can change in More
+                  {rolePasscodeIsSet(rolePasscodes, pendingRole)
+                    ? "Enter the passcode set by Owner."
+                    : "Owner must set this passcode in Admin → More first."}
                 </p>
                 <form
                   className="mt-3 space-y-3"
@@ -295,16 +296,7 @@ export default function LoginPage() {
                 })}
                 {error ? <p className="text-sm text-red-700">{error}</p> : null}
                 <p className="text-center text-[11px] leading-relaxed text-[var(--garden-ink)]/45">
-                  Demo codes · Staff{" "}
-                  <span className="font-mono">{DEMO_ROLE_PASSCODES.staff}</span>
-                  {" · "}Kitchen{" "}
-                  <span className="font-mono">
-                    {DEMO_ROLE_PASSCODES.kitchen}
-                  </span>
-                  {" · "}Cashier{" "}
-                  <span className="font-mono">
-                    {DEMO_ROLE_PASSCODES.cashier}
-                  </span>
+                  Owner sets Staff, Kitchen &amp; Cashier passcodes in More.
                 </p>
               </>
             )}

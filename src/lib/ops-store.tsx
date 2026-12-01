@@ -36,8 +36,8 @@ import {
   todayKharcha,
   todaySale,
   topSellers,
-  DEMO_ROLE_PASSCODES,
-  mergeRolePasscodes,
+  EMPTY_ROLE_PASSCODES,
+  normalizeRolePasscodes,
   sessionForRole,
   withSeedRecipes,
   type AttendanceRecord,
@@ -92,9 +92,10 @@ import {
  * Current durable ops key. Bump only when seed baseline must force a soft
  * refresh — always migrate legacy → current (never delete-first).
  */
-/** Soft-refresh v15: Staff/Kitchen/Cashier role passcodes (Owner 1-tap). */
-const STORAGE_KEY = "garden-restaurant-ops-v15";
+/** Soft-refresh v16: Owner-set passcodes only (no shipped role secrets). */
+const STORAGE_KEY = "garden-restaurant-ops-v16";
 const LEGACY_STORAGE_KEYS = [
+  "garden-restaurant-ops-v15",
   "garden-restaurant-ops-v14",
   "garden-restaurant-ops-v13",
   "garden-restaurant-ops-v12",
@@ -534,10 +535,8 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
         parsed.settings?.paymentQr,
         seed.settings.paymentQr,
       ),
-      rolePasscodes: mergeRolePasscodes(
-        parsed.settings?.rolePasscodes,
-        seed.settings.rolePasscodes ?? undefined,
-      ),
+      // Always normalize; hydrate clears legacy passcodes separately (v16).
+      rolePasscodes: normalizeRolePasscodes(parsed.settings?.rolePasscodes),
     },
     session: sanitizeSession(parsed.session),
   };
@@ -672,6 +671,14 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       const found = readOpsRawFromStorage();
       if (found) {
         const merged = mergeState(JSON.parse(found.raw) as Partial<OpsState>);
+        // v16: drop legacy role passcodes so Owner must set them again
+        // (avoids carrying prior shipped defaults without naming them).
+        if (found.fromLegacy) {
+          merged.settings = {
+            ...merged.settings,
+            rolePasscodes: { ...EMPTY_ROLE_PASSCODES },
+          };
+        }
         // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional one-shot hydrate
         commitState(merged);
         try {
@@ -936,11 +943,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           ...s.settings,
           ...settingsPatch,
           rolePasscodes: settingsPatch.rolePasscodes
-            ? mergeRolePasscodes(
-                settingsPatch.rolePasscodes,
-                mergeRolePasscodes(s.settings.rolePasscodes, DEMO_ROLE_PASSCODES),
-              )
-            : mergeRolePasscodes(s.settings.rolePasscodes, DEMO_ROLE_PASSCODES),
+            ? normalizeRolePasscodes(settingsPatch.rolePasscodes)
+            : normalizeRolePasscodes(s.settings.rolePasscodes),
         },
       })),
     [patch],

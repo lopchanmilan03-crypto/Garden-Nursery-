@@ -818,17 +818,18 @@ export const roleProfiles: RoleProfile[] = [
   },
 ];
 
-/** Staff / Kitchen / Cashier demo seed codes (Owner can change in More). */
+/** Staff / Kitchen / Cashier passcodes — Owner sets in Admin → More. */
 export type RolePasscodes = {
   staff: string;
   kitchen: string;
   cashier: string;
 };
 
-export const DEMO_ROLE_PASSCODES: RolePasscodes = {
-  staff: "staff123",
-  kitchen: "kitchen123",
-  cashier: "cashier123",
+/** No shipped defaults — empty means that role cannot log in. */
+export const EMPTY_ROLE_PASSCODES: RolePasscodes = {
+  staff: "",
+  kitchen: "",
+  cashier: "",
 };
 
 /** Home route after successful role login. */
@@ -856,14 +857,26 @@ export function roleRequiresPasscode(
   return role !== "owner";
 }
 
-/** Compare typed code to Owner-configured (or demo) passcode. */
+export function rolePasscodeIsSet(
+  passcodes: RolePasscodes,
+  role: Exclude<AuthRole, "owner">,
+): boolean {
+  return Boolean(passcodes[role]?.trim());
+}
+
+/**
+ * Compare typed code to Owner-configured passcode.
+ * Empty/unset expected code → always reject (Owner must set first).
+ */
 export function checkRolePasscode(
   role: AuthRole,
   code: string,
-  passcodes: RolePasscodes = DEMO_ROLE_PASSCODES,
+  passcodes: RolePasscodes = EMPTY_ROLE_PASSCODES,
 ): boolean {
   if (role === "owner") return true;
-  return passcodes[role] === code.trim();
+  const expected = passcodes[role]?.trim() ?? "";
+  if (!expected) return false;
+  return expected === code.trim();
 }
 
 export const OPS_TODAY = "2026-11-28";
@@ -1151,7 +1164,7 @@ export type OpsSettings = {
   paymentQr?: PaymentQrSettings;
   /**
    * Passcodes for Staff / Kitchen / Cashier role entry.
-   * Owner has no PIN — 1-tap login. Defaults = DEMO_ROLE_PASSCODES.
+   * Owner has no PIN — 1-tap login. Empty/unset = that role cannot log in.
    */
   rolePasscodes?: RolePasscodes;
 };
@@ -1300,18 +1313,17 @@ const defaultSettings: OpsSettings = {
   paymentQr: {
     esewa: { ...SEED_ESEWA_QR },
   },
-  rolePasscodes: { ...DEMO_ROLE_PASSCODES },
+  rolePasscodes: { ...EMPTY_ROLE_PASSCODES },
 };
 
-/** Soft-refresh: keep Owner edits; fill missing roles from demo seeds. */
-export function mergeRolePasscodes(
+/** Normalize passcodes; empty/missing → "" (no shipped fallback secrets). */
+export function normalizeRolePasscodes(
   parsed: Partial<RolePasscodes> | undefined,
-  seed: RolePasscodes = DEMO_ROLE_PASSCODES,
 ): RolePasscodes {
   return {
-    staff: parsed?.staff?.trim() ? parsed.staff.trim() : seed.staff,
-    kitchen: parsed?.kitchen?.trim() ? parsed.kitchen.trim() : seed.kitchen,
-    cashier: parsed?.cashier?.trim() ? parsed.cashier.trim() : seed.cashier,
+    staff: parsed?.staff?.trim() ?? "",
+    kitchen: parsed?.kitchen?.trim() ?? "",
+    cashier: parsed?.cashier?.trim() ?? "",
   };
 }
 

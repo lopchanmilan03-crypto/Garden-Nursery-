@@ -16,13 +16,12 @@ import {
 } from "@/components/payment-qr-panel";
 import { SoftNumberInput } from "@/components/soft-number-input";
 import {
-  DEMO_ROLE_PASSCODES,
   OPS_TODAY,
   attendanceLabel,
   kathmanduDate,
   kathmanduTime,
   majorExpenseCategoryIds,
-  mergeRolePasscodes,
+  normalizeRolePasscodes,
   orderBillBreakdown,
   seedWeekSeries,
   payMethodLabel,
@@ -110,19 +109,15 @@ function AdminInner() {
     vendorId: "",
   });
   const [receipt, setReceipt] = useState<CustomerReceiptData | null>(null);
-  const savedPasscodes = mergeRolePasscodes(
-    state.settings.rolePasscodes,
-    DEMO_ROLE_PASSCODES,
+  const [passcodeDraft, setPasscodeDraft] = useState<RolePasscodes>(() =>
+    normalizeRolePasscodes(state.settings.rolePasscodes),
   );
-  const [passcodeDraft, setPasscodeDraft] = useState<RolePasscodes>(savedPasscodes);
   const [passcodeSavedAt, setPasscodeSavedAt] = useState("");
 
   function goTab(id: TabId) {
     // Sync draft when opening More (avoids setState-in-effect lint).
     if (id === "more") {
-      setPasscodeDraft(
-        mergeRolePasscodes(state.settings.rolePasscodes, DEMO_ROLE_PASSCODES),
-      );
+      setPasscodeDraft(normalizeRolePasscodes(state.settings.rolePasscodes));
     }
     startTransition(() => setTab(id));
   }
@@ -1041,29 +1036,31 @@ function AdminInner() {
                 Role passcodes
               </p>
               <p className="mt-1 text-xs text-[var(--garden-ink)]/50">
-                Staff, Kitchen, and Cashier must enter these after tapping their
-                role. Owner stays 1-tap (no PIN). Demo seeds shown below until
-                you change them.
+                Set a passcode for each role before they can log in. Leave empty
+                to block that role. Owner stays 1-tap (no PIN). Codes stay on
+                this device only.
               </p>
               <div className="mt-3 space-y-3">
                 {(
                   [
-                    ["staff", "Staff", DEMO_ROLE_PASSCODES.staff],
-                    ["kitchen", "Kitchen", DEMO_ROLE_PASSCODES.kitchen],
-                    ["cashier", "Cashier", DEMO_ROLE_PASSCODES.cashier],
+                    ["staff", "Staff"],
+                    ["kitchen", "Kitchen"],
+                    ["cashier", "Cashier"],
                   ] as const
-                ).map(([key, label, seed]) => (
+                ).map(([key, label]) => (
                   <label
                     key={key}
                     className="block text-[11px] text-[var(--garden-ink)]/50"
                   >
                     {label}
-                    <span className="ml-1 font-mono text-[10px] opacity-70">
-                      (demo {seed})
-                    </span>
+                    {!passcodeDraft[key]?.trim() ? (
+                      <span className="ml-1 text-[10px] text-amber-700/80">
+                        (not set · blocked)
+                      </span>
+                    ) : null}
                     <input
-                      type="text"
-                      autoComplete="off"
+                      type="password"
+                      autoComplete="new-password"
                       value={passcodeDraft[key]}
                       onChange={(e) =>
                         setPasscodeDraft((prev) => ({
@@ -1071,6 +1068,7 @@ function AdminInner() {
                           [key]: e.target.value,
                         }))
                       }
+                      placeholder="Set passcode"
                       className="mt-1 h-11 w-full rounded-xl border border-[var(--garden-leaf)]/15 px-3 text-sm font-semibold text-[var(--garden-deep)]"
                     />
                   </label>
@@ -1079,10 +1077,7 @@ function AdminInner() {
               <button
                 type="button"
                 onClick={() => {
-                  const next = mergeRolePasscodes(
-                    passcodeDraft,
-                    savedPasscodes,
-                  );
+                  const next = normalizeRolePasscodes(passcodeDraft);
                   updateSettings({ rolePasscodes: next });
                   setPasscodeDraft(next);
                   setPasscodeSavedAt(kathmanduTime());
@@ -1176,7 +1171,7 @@ function AdminInner() {
                 Clears this phone’s saved ops (sales, bills, stock qty, expenses,
                 day history, payables) back to zero. Keeps menu &amp; pack
                 definitions. Uses localStorage key{" "}
-                <span className="font-mono">garden-restaurant-ops-v15</span>.
+                <span className="font-mono">garden-restaurant-ops-v16</span>.
               </p>
               <button
                 type="button"
