@@ -1022,6 +1022,13 @@ export function dashboardStats() {
   };
 }
 
+/** Saved cashier bill printer (Bluetooth / serial / system). */
+export type PreferredBillPrinter = {
+  id: string;
+  name: string;
+  kind: "bluetooth" | "serial" | "system";
+};
+
 export type OpsSettings = {
   vatEnabled: boolean;
   vatPercent: number;
@@ -1030,6 +1037,8 @@ export type OpsSettings = {
    * 0 = midnight (end of calendar day). Optional for older saved state.
    */
   dayClosingHour?: number;
+  /** Last connected or chosen bill printer for Cashier Print. */
+  preferredPrinter?: PreferredBillPrinter | null;
 };
 
 /** Pack → yield for recipe costing (e.g. milk NPR 100 → 10 cups). */
