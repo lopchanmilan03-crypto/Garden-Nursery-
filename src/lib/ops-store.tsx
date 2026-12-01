@@ -55,6 +55,7 @@ import {
   monthKeyFromDate,
   normalizeCostTargets,
   overheadLineAmount,
+  normalizePayMethod,
   pruneSettledOrders,
   removeClosedDayFromCostTargets,
   rollCostTargetsToDate,
@@ -62,6 +63,7 @@ import {
   upsertDayHistory,
   syncCurrentMonthTarget,
   type CostTargetsConfig,
+  type DayClose,
   type DayRecord,
   type DemoOrder,
   type DishCostRecipe,
@@ -87,8 +89,10 @@ import {
  * Current durable ops key. Bump only when seed baseline must force a soft
  * refresh — always migrate legacy → current (never delete-first).
  */
-const STORAGE_KEY = "garden-restaurant-ops-v12";
+/** Soft-refresh v13: Cash · eSewa · Khalti (replaces UPI/Card). */
+const STORAGE_KEY = "garden-restaurant-ops-v13";
 const LEGACY_STORAGE_KEYS = [
+  "garden-restaurant-ops-v12",
   "garden-restaurant-ops-v11",
   "garden-restaurant-ops-v10",
   "garden-restaurant-ops-v9",
@@ -271,7 +275,7 @@ type OpsContextValue = {
     kharcha: number;
     profit: number;
     marginPct: number;
-    split: { cash: number; card: number; upi: number };
+    split: { cash: number; esewa: number; khalti: number };
     lowStock: StockItem[];
     criticalStock: StockItem[];
     vendorDues: number;
@@ -470,10 +474,14 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
   // Custom tables persist as-is; seed T1–T6 only when nothing saved yet.
   const tables = parsed.tables?.length ? parsed.tables : seed.tables;
 
-  const dayHistory = parsed.dayHistory?.length
-    ? parsed.dayHistory
-    : seed.dayHistory;
-  const asOfDate = parsed.dayClose?.date ?? seed.dayClose.date;
+  const dayHistory = (
+    parsed.dayHistory?.length ? parsed.dayHistory : seed.dayHistory
+  ).map(migrateDayPayFields);
+  const dayClose = migrateDayPayFields(
+    parsed.dayClose ?? seed.dayClose,
+  ) as DayClose;
+  const asOfDate = dayClose.date ?? seed.dayClose.date;
+  const orders = (parsed.orders ?? seed.orders).map(migrateOrderPayMethods);
   // Do not let seed's empty salesMonthHistory shadow a legacy blob that only
   // had monthlySalesTarget / mtdSalesSeed — normalize builds history itself.
   const parsedTargets: Partial<CostTargetsConfig> = parsed.costTargets ?? {};
@@ -494,6 +502,7 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
     staff,
     stock,
     tables,
+    orders,
     attendance: parsed.attendance?.length
       ? parsed.attendance
       : seed.attendance,
@@ -502,6 +511,7 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
     monthlyOverheads,
     costTargets,
     dayHistory,
+    dayClose,
     expenses: syncOverheadExpenses(
       parsed.expenses?.length ? parsed.expenses : seed.expenses,
       monthlyOverheads,
@@ -518,6 +528,47 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
     },
     session: sanitizeSession(parsed.session),
   };
+}
+
+/** Soft-refresh: legacy UPI→eSewa, Card→Khalti on orders + splits. */
+function migrateOrderPayMethods(order: DemoOrder): DemoOrder {
+  const payMethod = normalizePayMethod(order.payMethod);
+  const splits = order.splits?.map((sp) => {
+    const method = normalizePayMethod(sp.payMethod);
+    return method === sp.payMethod ? sp : { ...sp, payMethod: method };
+  });
+  if (payMethod === order.payMethod && splits === order.splits) return order;
+  return {
+    ...order,
+    ...(payMethod !== undefined ? { payMethod } : {}),
+    ...(splits ? { splits } : {}),
+  };
+}
+
+/** Soft-refresh: dayClose / dayHistory card+upi → esewa+khalti. */
+function migrateDayPayFields<T extends Record<string, unknown>>(
+  row: T,
+): T & { cash: number; esewa: number; khalti: number } {
+  const legacy = row as T & {
+    cash?: number;
+    esewa?: number;
+    khalti?: number;
+    card?: number;
+    upi?: number;
+  };
+  const cash = legacy.cash ?? 0;
+  const esewa = legacy.esewa ?? legacy.upi ?? 0;
+  const khalti = legacy.khalti ?? legacy.card ?? 0;
+  const next = { ...row, cash, esewa, khalti } as T & {
+    cash: number;
+    esewa: number;
+    khalti: number;
+    card?: number;
+    upi?: number;
+  };
+  delete next.card;
+  delete next.upi;
+  return next;
 }
 
 function sanitizeSession(
@@ -566,7 +617,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // Hydrate once from localStorage (client-only; avoid SSR mismatch).
-    // Migrate legacy → v12 without delete-first (preserves overhead + rest).
+    // Migrate legacy → v13 without delete-first (eSewa/Khalti pay methods).
     try {
       const found = readOpsRawFromStorage();
       if (found) {
@@ -719,8 +770,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           dayClose: {
             ...next.dayClose,
             cash: record.cash,
-            card: record.card,
-            upi: record.upi,
+            esewa: record.esewa,
+            khalti: record.khalti,
             expenses: record.expenses,
             closed: true,
             closedAt: record.closedAt,
@@ -1836,8 +1887,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           dayClose: {
             ...s.dayClose,
             cash: record.cash,
-            card: record.card,
-            upi: record.upi,
+            esewa: record.esewa,
+            khalti: record.khalti,
             expenses: record.expenses,
             closed: true,
             closedAt: record.closedAt,

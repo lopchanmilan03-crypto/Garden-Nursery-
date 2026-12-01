@@ -5,6 +5,7 @@ import { BrandMark } from "@/components/brand-mark";
 import {
   kathmanduDate,
   kathmanduTime,
+  payMethodLabel,
   restaurant,
   type BillBreakdown,
   type PayMethod,
@@ -35,9 +36,7 @@ export type CustomerReceiptData = {
 };
 
 function payLabel(method?: PayMethod): string {
-  if (!method) return "";
-  if (method === "upi") return "UPI";
-  return method.charAt(0).toUpperCase() + method.slice(1);
+  return payMethodLabel(method);
 }
 
 /** Clean paper bill for the guest — connect / print / share, not ops UI. */

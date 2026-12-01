@@ -15,6 +15,7 @@ import {
   kathmanduTime,
   menuCategories,
   orderBillBreakdown,
+  payMethodLabel,
   stockAlertLevel,
   type PayMethod,
 } from "@/lib/demo-data";
@@ -941,19 +942,19 @@ function PayMethods({
 }) {
   return (
     <div className="grid grid-cols-3 gap-2">
-      {(["cash", "upi", "card"] as PayMethod[]).map((m) => (
+      {(["cash", "esewa", "khalti"] as PayMethod[]).map((m) => (
         <button
           key={m}
           type="button"
           onClick={() => onChange(m)}
           className={cn(
-            "min-h-12 rounded-xl text-sm font-semibold capitalize",
+            "min-h-12 rounded-xl text-sm font-semibold",
             value === m
               ? "bg-[var(--garden-deep)] text-white"
               : "bg-[var(--garden-fog)] text-[var(--garden-deep)]",
           )}
         >
-          {m === "upi" ? "UPI" : m}
+          {payMethodLabel(m)}
         </button>
       ))}
     </div>

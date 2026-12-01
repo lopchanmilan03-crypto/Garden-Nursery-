@@ -6,6 +6,7 @@
 import {
   kathmanduDate,
   kathmanduTime,
+  payMethodLabel,
   restaurant,
   type BillBreakdown,
   type PayMethod,
@@ -96,9 +97,7 @@ let activeBleDevice: BluetoothDeviceLike | null = null;
 let activeSerialPort: SerialPortLike | null = null;
 
 function payLabel(method?: PayMethod): string {
-  if (!method) return "";
-  if (method === "upi") return "UPI";
-  return method.charAt(0).toUpperCase() + method.slice(1);
+  return payMethodLabel(method);
 }
 
 function isIos(): boolean {

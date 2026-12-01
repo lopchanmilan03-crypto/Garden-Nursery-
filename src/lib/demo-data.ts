@@ -81,7 +81,30 @@ export type OrderStatus =
   | "paid"
   | "cancelled";
 
-export type PayMethod = "cash" | "card" | "upi";
+export type PayMethod = "cash" | "esewa" | "khalti";
+
+/** Display labels: Cash · eSewa · Khalti */
+export function payMethodLabel(method?: PayMethod | string): string {
+  if (!method) return "";
+  if (method === "cash") return "Cash";
+  if (method === "esewa") return "eSewa";
+  if (method === "khalti") return "Khalti";
+  // Legacy persisted values (pre eSewa/Khalti)
+  if (method === "upi") return "eSewa";
+  if (method === "card") return "Khalti";
+  return method.charAt(0).toUpperCase() + method.slice(1);
+}
+
+/** Map legacy UPI/Card → eSewa/Khalti for persistence. */
+export function normalizePayMethod(method?: string | null): PayMethod | undefined {
+  if (!method) return undefined;
+  if (method === "cash" || method === "esewa" || method === "khalti") {
+    return method;
+  }
+  if (method === "upi") return "esewa";
+  if (method === "card") return "khalti";
+  return "cash";
+}
 
 export type KitchenTicketLine = {
   menuItemId: string;
@@ -195,8 +218,8 @@ export type StaffMember = {
 export type DayClose = {
   date: string;
   cash: number;
-  card: number;
-  upi: number;
+  esewa: number;
+  khalti: number;
   expenses: number;
   closed: boolean;
   closedAt?: string;
@@ -212,8 +235,8 @@ export type DayRecord = {
   expenses: number;
   profit: number;
   cash: number;
-  card: number;
-  upi: number;
+  esewa: number;
+  khalti: number;
   openBills: number;
   auto?: boolean;
 };
@@ -1029,8 +1052,8 @@ export const seedWeekSeries: DaySeriesPoint[] = [
 
 export const paymentMethods = [
   { id: "cash" as const, label: "Cash", hint: "Counter cash" },
-  { id: "card" as const, label: "Card", hint: "Demo tap · no real charge" },
-  { id: "upi" as const, label: "UPI / QR", hint: "eSewa / Khalti sample QR" },
+  { id: "esewa" as const, label: "eSewa", hint: "eSewa wallet · demo" },
+  { id: "khalti" as const, label: "Khalti", hint: "Khalti wallet · demo" },
 ];
 
 export const tipPresets = [0, 50, 100, 150];
@@ -1257,8 +1280,8 @@ export function buildDayRecord(
     expenses: +expenses.toFixed(2),
     profit: +(sales - expenses).toFixed(2),
     cash: +split.cash.toFixed(2),
-    card: +split.card.toFixed(2),
-    upi: +split.upi.toFixed(2),
+    esewa: +split.esewa.toFixed(2),
+    khalti: +split.khalti.toFixed(2),
     openBills,
     auto: opts?.auto,
   };
@@ -1276,8 +1299,8 @@ export function freshDayClose(date: string): DayClose {
   return {
     date,
     cash: 0,
-    card: 0,
-    upi: 0,
+    esewa: 0,
+    khalti: 0,
     expenses: 0,
     closed: false,
   };
@@ -2913,18 +2936,19 @@ export function paySplit(
   menu: MenuItem[] = seedMenuItems,
   settings: OpsSettings = { vatEnabled: false, vatPercent: 13 },
 ) {
-  const split = { cash: 0, card: 0, upi: 0 };
+  const split = { cash: 0, esewa: 0, khalti: 0 };
   for (const o of orders) {
     if (o.status !== "paid" && o.status !== "served") continue;
     if (o.splits?.length) {
       for (const part of o.splits) {
         if (!part.paid) continue;
-        const method = part.payMethod ?? o.payMethod ?? "cash";
+        const method =
+          normalizePayMethod(part.payMethod ?? o.payMethod) ?? "cash";
         split[method] += part.amount;
       }
       continue;
     }
-    const method = o.payMethod ?? "cash";
+    const method = normalizePayMethod(o.payMethod) ?? "cash";
     split[method] += orderPayableTotal(o, menu, settings);
   }
   return split;
