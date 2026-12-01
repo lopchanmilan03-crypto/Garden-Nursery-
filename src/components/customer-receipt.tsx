@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { BrandMark } from "@/components/brand-mark";
 import {
   kathmanduDate,
@@ -17,7 +17,6 @@ import {
   detectPrinterCapability,
   printBillToPreferred,
   receiptPlainText,
-  type PrinterCapability,
 } from "@/lib/bill-printer";
 import { useOps } from "@/lib/ops-store";
 import { cn, formatNpr } from "@/lib/utils";
@@ -51,7 +50,7 @@ export function CustomerReceipt({
 }) {
   const { state, updateSettings } = useOps();
   const preferred = state.settings.preferredPrinter ?? null;
-  const [caps, setCaps] = useState<PrinterCapability | null>(null);
+  const [caps] = useState(() => detectPrinterCapability());
   const [busy, setBusy] = useState<"connect" | "print" | "share" | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [showConnectMenu, setShowConnectMenu] = useState(false);
@@ -59,10 +58,6 @@ export function CustomerReceipt({
   const date = data.date ?? kathmanduDate();
   const time = data.time ?? kathmanduTime();
   const seat = data.table ?? data.guest ?? "Walk-in";
-
-  useEffect(() => {
-    setCaps(detectPrinterCapability());
-  }, []);
 
   const savePreferred = useCallback(
     (printer: PreferredBillPrinter | null) => {
@@ -253,16 +248,9 @@ export function CustomerReceipt({
                   Clear saved printer
                 </button>
               ) : null}
-              {!canConnect ? (
-                <p className="px-1 pb-1 text-center text-xs leading-snug text-black/55">
-                  {caps?.platformNote ??
-                    "Bluetooth connect isn’t available on this device."}
-                </p>
-              ) : (
-                <p className="px-1 pb-1 text-center text-xs leading-snug text-black/45">
-                  {caps?.platformNote}
-                </p>
-              )}
+              <p className="px-1 pb-1 text-center text-xs leading-snug text-black/55">
+                {caps.platformNote}
+              </p>
             </div>
           ) : null}
 
@@ -299,7 +287,7 @@ export function CustomerReceipt({
             >
               {status}
             </p>
-          ) : caps && !showConnectMenu ? (
+          ) : !showConnectMenu ? (
             <p className="text-center text-[11px] leading-snug text-black/45">
               {preferred?.kind === "bluetooth" || preferred?.kind === "serial"
                 ? `Print sends ESC/POS to ${preferred.name}. Share stays available.`

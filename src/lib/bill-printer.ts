@@ -375,6 +375,14 @@ export async function connectSerialPrinter(): Promise<PreferredBillPrinter> {
       "Web Serial isn’t available here. Use Chrome/Edge on desktop, or Bluetooth / Print.",
     );
   }
+  if (activeSerialPort) {
+    try {
+      await activeSerialPort.close();
+    } catch {
+      /* already closed */
+    }
+    activeSerialPort = null;
+  }
   const port = await serial.requestPort();
   await port.open({ baudRate: 9600 });
   activeSerialPort = port;
@@ -388,12 +396,20 @@ export async function connectSerialPrinter(): Promise<PreferredBillPrinter> {
 async function reconnectPreferredBluetooth(
   preferred: PreferredBillPrinter,
 ): Promise<BluetoothDeviceLike | null> {
-  if (activeBleDevice?.id === preferred.id) return activeBleDevice;
+  if (activeBleDevice?.id === preferred.id) {
+    try {
+      await ensureBleConnected(activeBleDevice);
+      return activeBleDevice;
+    } catch {
+      activeBleDevice = null;
+    }
+  }
   const bt = bluetoothApi();
-  if (!bt?.getDevices) return activeBleDevice;
+  if (!bt?.getDevices) return null;
   try {
     const devices = await bt.getDevices();
-    const hit = devices.find((d) => d.id === preferred.id) ?? devices[0];
+    // Only the saved id — never fall back to an unrelated granted device.
+    const hit = devices.find((d) => d.id === preferred.id);
     if (!hit) return null;
     await ensureBleConnected(hit);
     activeBleDevice = hit;
@@ -435,9 +451,14 @@ export async function printBillToPreferred(
     let port = activeSerialPort;
     if (!port && serial?.getPorts) {
       const ports = await serial.getPorts();
-      port = ports[0] ?? null;
+      // Prefer the single previously granted port only when exactly one exists.
+      port = ports.length === 1 ? ports[0] : null;
       if (port && !port.writable) {
-        await port.open({ baudRate: 9600 });
+        try {
+          await port.open({ baudRate: 9600 });
+        } catch {
+          port = null;
+        }
       }
       activeSerialPort = port;
     }
