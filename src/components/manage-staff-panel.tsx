@@ -83,24 +83,30 @@ export function ManageStaffPanel() {
     );
   }
 
-  function saveEdit() {
+  async function saveEdit() {
     if (!editingId) return;
     const person = people.find((p) => p.id === editingId);
     if (!person) return;
 
     // Owner: passcode only (name / role / areas stay locked).
     if (isOwnerPerson(person)) {
-      updateLoginPerson(editingId, {
+      const result = await updateLoginPerson(editingId, {
         passcode: draftPass.trim(),
       });
-      setSavedFlash(draftPass.trim() ? "Owner passcode saved" : "Owner passcode cleared");
+      if (!result.ok) {
+        setSavedFlash(result.error || "Could not save Owner passcode");
+        return;
+      }
+      setSavedFlash(
+        draftPass.trim() ? "Owner passcode saved" : "Owner passcode cleared",
+      );
       setEditingId(null);
       return;
     }
 
     const name = draftName.trim();
     if (!name) return;
-    updateLoginPerson(editingId, {
+    const result = await updateLoginPerson(editingId, {
       name,
       primaryRole: draftRole,
       permissions:
@@ -110,6 +116,10 @@ export function ManageStaffPanel() {
       passcode: draftPass.trim(),
       active: true,
     });
+    if (!result.ok) {
+      setSavedFlash(result.error || "Could not save — try again");
+      return;
+    }
     setSavedFlash("Saved");
     setEditingId(null);
   }
@@ -162,7 +172,14 @@ export function ManageStaffPanel() {
       </p>
 
       {savedFlash ? (
-        <p className="text-center text-[11px] text-[var(--garden-leaf)]">
+        <p
+          className={cn(
+            "text-center text-[11px]",
+            /could not|try again|required|wrong/i.test(savedFlash)
+              ? "text-amber-800"
+              : "text-[var(--garden-leaf)]",
+          )}
+        >
           {savedFlash}
         </p>
       ) : null}

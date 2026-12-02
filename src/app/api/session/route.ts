@@ -41,9 +41,14 @@ function ownerSession(): AuthSession {
  * Mint or refresh a signed session cookie.
  * Auth is passcode + person permissions only (no Cursor identity gate).
  *
- * Owner on a fresh device (no creds cookie): must match GARDEN_OWNER_PASSCODE
- * (app secret). That seeds the credential cookie — strangers cannot invent Owner.
- * Local/dev without that secret still allows first Owner claim for DX.
+ * Owner on a fresh device (no creds cookie / no st-owner hash): must match
+ * GARDEN_OWNER_PASSCODE (app secret). That seeds the credential cookie —
+ * strangers cannot invent Owner. After bind, later logins (and Manage Staff
+ * passcode changes) use the hashed cookie, not the env seed.
+ *
+ * Local/dev without that secret still allows first Owner claim for DX
+ * (submitted passcode becomes the seed). Production always requires the secret.
+ * Do not ship a hardcoded production fallback (e.g. 12345).
  */
 export async function POST(request: Request) {
   const secret = getSessionSecret();

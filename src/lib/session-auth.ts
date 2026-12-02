@@ -38,8 +38,16 @@ export function getSessionSecret(): string | null {
 }
 
 /**
- * Canonical Owner passcode for first claim / new-device bind.
- * Bound as an app secret on public hosts so strangers cannot invent Owner.
+ * Canonical Owner passcode for first claim / new-device bind only.
+ * Bound as app secret `GARDEN_OWNER_PASSCODE` on public hosts so strangers
+ * cannot invent Owner. Never hardcode a production seed here (publish
+ * security + forge risk). After first successful Owner login, Manage Staff
+ * updates the hashed credential cookie — that hash owns later logins on
+ * the device; changing the env secret alone does not rewrite an existing cookie.
+ *
+ * Local/dev: set `GARDEN_OWNER_PASSCODE=12345` in gitignored `.env.local`
+ * (see `.env.example`). When unset in non-production, `/api/session` accepts
+ * the first submitted Owner passcode as the seed (no forgeable shipped default).
  */
 export function getOwnerPasscode(): string | null {
   const fromEnv = process.env.GARDEN_OWNER_PASSCODE?.trim();

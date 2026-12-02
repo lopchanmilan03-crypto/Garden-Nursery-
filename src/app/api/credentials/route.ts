@@ -39,9 +39,11 @@ type IncomingPerson = {
 
 /**
  * Sync per-person passcode hashes into a signed httpOnly cookie.
- * Requires a valid Owner session cookie — no open first-visit Owner claim.
+ * Requires a valid Owner session cookie — no open first-visit Owner claim
+ * and no Cursor identity gate. Manage Staff Owner passcode changes land here.
  * First Owner bind on a device is done by POST /api/session against
- * GARDEN_OWNER_PASSCODE (or local/dev fallback), which seeds the cookie.
+ * GARDEN_OWNER_PASSCODE (or local/dev accept-any when unset), which seeds
+ * the cookie; after that, this route owns the hashed Owner credential.
  */
 export async function POST(request: Request) {
   const secret = getSessionSecret();

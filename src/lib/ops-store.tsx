@@ -311,7 +311,7 @@ type OpsContextValue = {
     id: string,
     patch: Partial<LoginPerson>,
     opts?: { sync?: boolean },
-  ) => void;
+  ) => Promise<SessionActionResult>;
   addLoginPerson: (input: {
     name: string;
     primaryRole: Exclude<AuthRole, "owner">;
@@ -1549,11 +1549,11 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   );
 
   const updateLoginPerson = useCallback(
-    (
+    async (
       id: string,
       personPatch: Partial<LoginPerson>,
       opts?: { sync?: boolean },
-    ) => {
+    ): Promise<SessionActionResult> => {
       patch((s) => {
         const loginPeople = s.loginPeople.map((row) => {
           if (row.id !== id) return row;
@@ -1585,11 +1585,11 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         }
         return { ...s, loginPeople, session };
       });
-      // Sync hashes after Owner edits (fire-and-forget).
+      // Await hash sync so Manage Staff "Save passcode" only succeeds when
+      // the signed credential cookie was updated (no Cursor identity needed).
       // Callers that bootstrap / await syncCredentials themselves pass { sync: false }.
-      if (opts?.sync !== false) {
-        void syncCredentials();
-      }
+      if (opts?.sync === false) return { ok: true };
+      return syncCredentials();
     },
     [patch, syncCredentials],
   );
