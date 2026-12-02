@@ -352,10 +352,6 @@ export default function LoginPage() {
             <h1 className="mt-2 font-[family-name:var(--font-display)] text-[2.35rem] leading-none tracking-tight text-[var(--garden-deep)]">
               {restaurant.name}
             </h1>
-            <p className="mt-3 max-w-[18rem] text-sm leading-relaxed text-[var(--garden-ink)]/65">
-              Phone-first cafe ops. Pick a role, then your name, then enter a
-              passcode. First Owner login uses the cafe Owner seed code.
-            </p>
           </header>
 
           <div className="animate-rise-delay-1 mt-auto flex flex-col gap-3 pb-4">
@@ -529,9 +525,6 @@ export default function LoginPage() {
                   );
                 })}
                 {error ? <p className="text-sm text-red-700">{error}</p> : null}
-                <p className="text-center text-[11px] leading-relaxed text-[var(--garden-ink)]/45">
-                  Owner sets people &amp; passcodes in Admin → Manage Staff.
-                </p>
               </>
             )}
           </div>
