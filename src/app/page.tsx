@@ -134,8 +134,8 @@ export default function LoginPage() {
     navigating.current = true;
     const href = homeForSession(state.session);
     const staffId = state.session.staffId;
-    void enterAsPerson(staffId).then((ok) => {
-      if (!ok) {
+    void enterAsPerson(staffId).then((result) => {
+      if (!result.ok) {
         navigating.current = false;
         void logout();
         return;
@@ -158,11 +158,11 @@ export default function LoginPage() {
     navigating.current = true;
     historyReturn.current = false;
     try {
-      const ok = await enterAsPerson(person.id, passcodeForServer);
-      if (!ok) {
+      const result = await enterAsPerson(person.id, passcodeForServer);
+      if (!result.ok) {
         navigating.current = false;
         setBusy(false);
-        setError("Could not start session — try again");
+        setError(result.error || "Could not start session — try again");
         return;
       }
       const href =
@@ -216,10 +216,13 @@ export default function LoginPage() {
         setError("Passcodes do not match — try again");
         return;
       }
-      updateLoginPerson(livePendingPerson.id, { passcode: next });
+      // Skip auto-sync — we await bootstrap sync ourselves (avoids a 403 race).
+      updateLoginPerson(livePendingPerson.id, { passcode: next }, { sync: false });
       const synced = await syncCredentials({ bootstrap: true });
-      if (!synced) {
-        setError("Could not save Owner passcode — try again");
+      if (!synced.ok) {
+        setError(
+          synced.error || "Could not save Owner passcode — try again",
+        );
         return;
       }
       const person = {
@@ -250,7 +253,15 @@ export default function LoginPage() {
     const code = passcode.trim();
     // Owner may re-bind server hashes if the credential cookie was cleared.
     if (isOwnerPerson(person)) {
-      await syncCredentials({ bootstrap: true });
+      const synced = await syncCredentials({ bootstrap: true });
+      if (!synced.ok && !synced.error.includes("Owner must be signed in")) {
+        // Soft: applySession also retries bootstrap when needCredentials.
+        // Hard-fail only when the server is clearly misconfigured.
+        if (/GARDEN_SESSION_SECRET|not configured|Sign in to Cursor/i.test(synced.error)) {
+          setError(synced.error);
+          return;
+        }
+      }
     }
     setPendingRole(null);
     setPendingPerson(null);

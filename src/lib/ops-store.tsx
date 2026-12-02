@@ -217,19 +217,95 @@ type PlaceOrderInput = {
   waiter?: string;
 };
 
+/** Result of minting a session or syncing credential hashes. */
+export type SessionActionResult =
+  | { ok: true }
+  | { ok: false; error: string; needCredentials?: boolean };
+
+function sessionFail(
+  error: string,
+  extra?: { needCredentials?: boolean },
+): SessionActionResult {
+  return { ok: false, error, ...extra };
+}
+
+/** Map API JSON errors to short, safe UI copy (no secrets / stack traces). */
+function messageFromSessionApi(
+  status: number,
+  body: { error?: unknown; needCredentials?: unknown } | null,
+): SessionActionResult {
+  const raw = typeof body?.error === "string" ? body.error.trim() : "";
+  const needCredentials = body?.needCredentials === true;
+  if (status === 503 || /session secret not configured/i.test(raw)) {
+    return sessionFail(
+      "Server login is not configured (missing GARDEN_SESSION_SECRET)",
+    );
+  }
+  if (status === 401 && /sign[_\s-]?in[_\s-]?required/i.test(raw)) {
+    return sessionFail("Sign in to Cursor to use this app, then try again");
+  }
+  if (needCredentials || /passcode not registered/i.test(raw)) {
+    return sessionFail(
+      "Passcode not registered on this device — Owner must open Manage Staff once",
+      { needCredentials: true },
+    );
+  }
+  if (/wrong passcode/i.test(raw)) {
+    return sessionFail("Wrong passcode — try again");
+  }
+  if (/staffId and passcode required/i.test(raw)) {
+    return sessionFail("Passcode required");
+  }
+  if (status === 403 || /owner session required/i.test(raw)) {
+    return sessionFail("Owner must be signed in to update passcodes");
+  }
+  if (raw && raw.length < 120 && !/exception|stack|at\s+\//i.test(raw)) {
+    return sessionFail(raw);
+  }
+  if (status >= 500) {
+    return sessionFail("Server error — try again");
+  }
+  return sessionFail("Could not start session — try again");
+}
+
+async function readJsonSafe(
+  res: Response,
+): Promise<{ error?: unknown; needCredentials?: unknown } | null> {
+  try {
+    return (await res.json()) as {
+      error?: unknown;
+      needCredentials?: unknown;
+    };
+  } catch {
+    return null;
+  }
+}
+
 type OpsContextValue = {
   state: OpsState;
   ready: boolean;
   /** @deprecated Prefer enterAsPerson — kept for role resume / fallback. */
-  enterAs: (role: AuthRole, passcode?: string) => Promise<boolean>;
-  enterAsPerson: (personId: string, passcode?: string) => Promise<boolean>;
+  enterAs: (
+    role: AuthRole,
+    passcode?: string,
+  ) => Promise<SessionActionResult>;
+  enterAsPerson: (
+    personId: string,
+    passcode?: string,
+  ) => Promise<SessionActionResult>;
   /** Push passcode hashes to signed server credential cookie. */
-  syncCredentials: (opts?: { bootstrap?: boolean }) => Promise<boolean>;
+  syncCredentials: (opts?: {
+    bootstrap?: boolean;
+  }) => Promise<SessionActionResult>;
   logout: () => Promise<void>;
   setRole: (role: Role) => void;
   setWaiterName: (name: string) => void;
   updateSettings: (patch: Partial<OpsSettings>) => void;
-  updateLoginPerson: (id: string, patch: Partial<LoginPerson>) => void;
+  updateLoginPerson: (
+    id: string,
+    patch: Partial<LoginPerson>,
+    opts?: { sync?: boolean },
+  ) => void;
   addLoginPerson: (input: {
     name: string;
     primaryRole: Exclude<AuthRole, "owner">;
@@ -908,7 +984,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   );
 
   const syncCredentials = useCallback(
-    async (opts?: { bootstrap?: boolean }) => {
+    async (opts?: { bootstrap?: boolean }): Promise<SessionActionResult> => {
       const people = stateRef.current.loginPeople
         .filter((p) => p.active || p.primaryRole === "owner")
         .map((p) => ({
@@ -928,9 +1004,10 @@ export function OpsProvider({ children }: { children: ReactNode }) {
             bootstrap: Boolean(opts?.bootstrap),
           }),
         });
-        return res.ok;
+        if (res.ok) return { ok: true };
+        return messageFromSessionApi(res.status, await readJsonSafe(res));
       } catch {
-        return false;
+        return sessionFail("Could not reach login server — check connection");
       }
     },
     [],
@@ -940,52 +1017,107 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     async (
       session: AuthSession,
       opts?: { passcode?: string; refresh?: boolean },
-    ) => {
-      const merged = {
-        ...stateRef.current,
-        session,
-        role: authRoleToOpsRole(session.role),
-        waiterName:
-          session.role === "staff" ||
-          session.role === "owner" ||
-          session.role === "cashier"
-            ? session.displayName
-            : stateRef.current.waiterName,
+    ): Promise<SessionActionResult> => {
+      const previous = stateRef.current;
+
+      const commitClientSession = (nextSession: AuthSession | null) => {
+        const merged = {
+          ...stateRef.current,
+          session: nextSession,
+          role: nextSession
+            ? authRoleToOpsRole(nextSession.role)
+            : stateRef.current.role,
+          waiterName:
+            nextSession &&
+            (nextSession.role === "staff" ||
+              nextSession.role === "owner" ||
+              nextSession.role === "cashier")
+              ? nextSession.displayName
+              : stateRef.current.waiterName,
+        };
+        commitState(merged);
+        try {
+          writeOpsToStorage(merged);
+        } catch {
+          /* ignore */
+        }
       };
-      commitState(merged);
-      try {
-        writeOpsToStorage(merged);
-      } catch {
-        /* ignore */
+
+      // Optimistic client session for snappy UI; rolled back if mint fails.
+      commitClientSession(session);
+
+      const postSession = async (): Promise<SessionActionResult> => {
+        try {
+          const body = opts?.refresh
+            ? { refresh: true }
+            : {
+                staffId: session.staffId,
+                passcode: opts?.passcode ?? "",
+              };
+          const res = await fetch("/api/session", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify(body),
+          });
+          if (res.ok) return { ok: true };
+          return messageFromSessionApi(res.status, await readJsonSafe(res));
+        } catch {
+          return sessionFail("Could not reach login server — check connection");
+        }
+      };
+
+      let result = await postSession();
+
+      // Owner can re-bind credential cookie when it was cleared (new browser /
+      // site data wipe) but local passcodes remain.
+      if (
+        !result.ok &&
+        result.needCredentials &&
+        opts?.passcode &&
+        (session.role === "owner" || session.staffId === "st-owner")
+      ) {
+        const synced = await syncCredentials({ bootstrap: true });
+        if (synced.ok) {
+          result = await postSession();
+        } else {
+          result = synced;
+        }
       }
 
-      try {
-        const body = opts?.refresh
-          ? { refresh: true }
-          : {
-              staffId: session.staffId,
-              passcode: opts?.passcode ?? "",
-            };
-        const res = await fetch("/api/session", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          credentials: "same-origin",
-          body: JSON.stringify(body),
-        });
-        if (!res.ok) return false;
-      } catch {
-        return false;
+      if (!result.ok) {
+        // Restore prior client session so a failed login does not half-enter.
+        commitState(previous);
+        try {
+          writeOpsToStorage(previous);
+        } catch {
+          /* ignore */
+        }
+        return result;
       }
-      return true;
+
+      // After a successful Owner login, push every staff hash so other roles
+      // can mint sessions without waiting for Manage Staff.
+      if (
+        opts?.passcode &&
+        (session.role === "owner" || session.staffId === "st-owner")
+      ) {
+        void syncCredentials();
+      }
+
+      return result;
     },
-    [commitState],
+    [commitState, syncCredentials],
   );
 
   const enterAsPerson = useCallback(
-    async (personId: string, passcode?: string) => {
+    async (
+      personId: string,
+      passcode?: string,
+    ): Promise<SessionActionResult> => {
       const person = stateRef.current.loginPeople.find((p) => p.id === personId);
       if (!person || (!person.active && person.primaryRole !== "owner")) {
-        return false;
+        return sessionFail("Person not found or inactive");
       }
       const session = sessionForPerson(person);
       // Resume existing client session without re-entering passcode.
@@ -998,7 +1130,10 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   );
 
   const enterAs = useCallback(
-    async (role: AuthRole, passcode?: string) => {
+    async (
+      role: AuthRole,
+      passcode?: string,
+    ): Promise<SessionActionResult> => {
       // Prefer live Manage Staff person for this role (Owner / resume).
       const person =
         stateRef.current.loginPeople.find(
@@ -1010,7 +1145,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         ) ?? null;
       if (person) return enterAsPerson(person.id, passcode);
       const session = sessionForRole(role);
-      if (!session) return false;
+      if (!session) return sessionFail("Role not available");
       if (!passcode) return applySession(session, { refresh: true });
       return applySession(session, { passcode });
     },
@@ -1416,7 +1551,11 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   );
 
   const updateLoginPerson = useCallback(
-    (id: string, personPatch: Partial<LoginPerson>) => {
+    (
+      id: string,
+      personPatch: Partial<LoginPerson>,
+      opts?: { sync?: boolean },
+    ) => {
       patch((s) => {
         const loginPeople = s.loginPeople.map((row) => {
           if (row.id !== id) return row;
@@ -1449,9 +1588,10 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         return { ...s, loginPeople, session };
       });
       // Sync hashes after Owner edits (fire-and-forget).
-      void (async () => {
-        await syncCredentials();
-      })();
+      // Callers that bootstrap / await syncCredentials themselves pass { sync: false }.
+      if (opts?.sync !== false) {
+        void syncCredentials();
+      }
     },
     [patch, syncCredentials],
   );
