@@ -265,7 +265,7 @@ export default function LoginPage() {
       if (!synced.ok && !synced.error.includes("Owner must be signed in")) {
         // Soft: applySession also retries bootstrap when needCredentials.
         // Hard-fail only when the server is clearly misconfigured.
-        if (/GARDEN_SESSION_SECRET|not configured|Sign in to Cursor/i.test(synced.error)) {
+        if (/GARDEN_SESSION_SECRET|not configured/i.test(synced.error)) {
           navigating.current = false;
           setBusy(false);
           setError(synced.error);

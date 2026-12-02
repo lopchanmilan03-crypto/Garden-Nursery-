@@ -241,8 +241,9 @@ function messageFromSessionApi(
       "Server login is not configured (missing GARDEN_SESSION_SECRET)",
     );
   }
+  // Never ask cafe staff to Sign in to Cursor — product auth is passcodes.
   if (status === 401 && /sign[_\s-]?in[_\s-]?required/i.test(raw)) {
-    return sessionFail("Sign in to Cursor to use this app, then try again");
+    return sessionFail("Could not start session — try again");
   }
   if (needCredentials || /passcode not registered/i.test(raw)) {
     return sessionFail(

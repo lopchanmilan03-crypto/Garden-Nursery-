@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { getIdentity } from "../../../../cursor/identity";
 import {
   ALL_AREA_PERMISSIONS,
   type AuthSession,
@@ -27,9 +26,8 @@ function readCookie(request: Request, name: string): string {
 
 /**
  * Mint or refresh a signed session cookie.
- * Requires a passcode checked against the server credential store
- * (or a valid existing signed cookie for refresh).
- * When Cursor app identity is configured, the viewer must be signed in.
+ * Auth is passcode + person permissions only (no Cursor identity gate).
+ * Public cafe staff use role passcodes; they do not have Cursor accounts.
  */
 export async function POST(request: Request) {
   const secret = getSessionSecret();
@@ -38,17 +36,6 @@ export async function POST(request: Request) {
       { error: "Session secret not configured" },
       { status: 503 },
     );
-  }
-
-  // On Cursor-hosted apps, require a signed-in viewer.
-  if (process.env.CURSOR_APP_ID) {
-    const identity = await getIdentity(request);
-    if (!identity.verified) {
-      return NextResponse.json(
-        { error: "Sign in required", reason: identity.reason },
-        { status: 401 },
-      );
-    }
   }
 
   let body: unknown;
