@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { getIdentity } from "../../../../cursor/identity";
 import {
   ALL_AREA_PERMISSIONS,
   isAreaPermission,
@@ -42,7 +41,7 @@ type IncomingPerson = {
  * Sync per-person passcode hashes into a signed httpOnly cookie.
  * - Bootstrap: allowed only when Owner hash is unset (first Owner setup).
  * - Otherwise: requires a valid Owner session cookie.
- * Cursor-hosted: also requires a signed-in viewer.
+ * Auth is passcode + Owner session only (no Cursor identity gate).
  */
 export async function POST(request: Request) {
   const secret = getSessionSecret();
@@ -51,16 +50,6 @@ export async function POST(request: Request) {
       { error: "Session secret not configured" },
       { status: 503 },
     );
-  }
-
-  if (process.env.CURSOR_APP_ID) {
-    const identity = await getIdentity(request);
-    if (!identity.verified) {
-      return NextResponse.json(
-        { error: "Sign in required", reason: identity.reason },
-        { status: 401 },
-      );
-    }
   }
 
   let body: unknown;
