@@ -9,10 +9,14 @@ import {
   decodeCredStore,
   decodeSignedSession,
   emptyCredStore,
+  encodeCredStore,
   encodeSignedSession,
+  getOwnerPasscode,
   getSessionSecret,
   hashPasscode,
   sessionCookieOptions,
+  timingSafeEqualString,
+  type CredPerson,
 } from "@/lib/session-auth";
 
 function readCookie(request: Request, name: string): string {
@@ -24,10 +28,22 @@ function readCookie(request: Request, name: string): string {
   return "";
 }
 
+function ownerSession(): AuthSession {
+  return {
+    role: "owner",
+    staffId: "st-owner",
+    displayName: "Milan Lopchan",
+    permissions: [...ALL_AREA_PERMISSIONS],
+  };
+}
+
 /**
  * Mint or refresh a signed session cookie.
  * Auth is passcode + person permissions only (no Cursor identity gate).
- * Public cafe staff use role passcodes; they do not have Cursor accounts.
+ *
+ * Owner on a fresh device (no creds cookie): must match GARDEN_OWNER_PASSCODE
+ * (app secret). That seeds the credential cookie — strangers cannot invent Owner.
+ * Local/dev without that secret still allows first Owner claim for DX.
  */
 export async function POST(request: Request) {
   const secret = getSessionSecret();
@@ -81,6 +97,49 @@ export async function POST(request: Request) {
   const credRaw = readCookie(request, CREDS_COOKIE);
   const store = (await decodeCredStore(secret, credRaw)) ?? emptyCredStore();
   const person = store.people[staffId];
+  const isOwnerLogin = staffId === "st-owner";
+
+  // Fresh device / wiped cookie: Owner may bind only with the app secret passcode.
+  if (!person?.hash && isOwnerLogin) {
+    const configured = getOwnerPasscode();
+    const code = passcode.trim();
+
+    if (configured) {
+      if (!timingSafeEqualString(code, configured)) {
+        return NextResponse.json({ error: "Wrong passcode" }, { status: 401 });
+      }
+    } else if (process.env.NODE_ENV === "production") {
+      // Any production host (Cursor, Vercel, elsewhere) — no open Owner claim.
+      return NextResponse.json(
+        { error: "Owner passcode not configured (missing GARDEN_OWNER_PASSCODE)" },
+        { status: 503 },
+      );
+    }
+    // else: local/dev — allow first Owner claim with the submitted passcode.
+
+    const ownerPerson: CredPerson = {
+      hash: await hashPasscode(secret, "st-owner", code),
+      role: "owner",
+      permissions: [...ALL_AREA_PERMISSIONS],
+      name: "Milan Lopchan",
+    };
+    const nextStore = {
+      people: { ...store.people, "st-owner": ownerPerson },
+    };
+    const session = ownerSession();
+    const res = NextResponse.json({ ok: true, role: session.role, seeded: true });
+    res.cookies.set(
+      SESSION_COOKIE,
+      await encodeSignedSession(secret, session),
+      sessionCookieOptions(60 * 60 * 12),
+    );
+    res.cookies.set(
+      CREDS_COOKIE,
+      await encodeCredStore(secret, nextStore),
+      sessionCookieOptions(60 * 60 * 24 * 365),
+    );
+    return res;
+  }
 
   if (!person?.hash) {
     return NextResponse.json(

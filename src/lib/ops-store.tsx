@@ -236,6 +236,11 @@ function messageFromSessionApi(
 ): SessionActionResult {
   const raw = typeof body?.error === "string" ? body.error.trim() : "";
   const needCredentials = body?.needCredentials === true;
+  if (/GARDEN_OWNER_PASSCODE|owner passcode not configured/i.test(raw)) {
+    return sessionFail(
+      "Owner passcode is not configured on the server — ask the cafe admin",
+    );
+  }
   if (status === 503 || /session secret not configured/i.test(raw)) {
     return sessionFail(
       "Server login is not configured (missing GARDEN_SESSION_SECRET)",
@@ -1068,23 +1073,10 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         }
       };
 
-      let result = await postSession();
+      const result = await postSession();
 
-      // Owner can re-bind credential cookie when it was cleared (new browser /
-      // site data wipe) but local passcodes remain.
-      if (
-        !result.ok &&
-        result.needCredentials &&
-        opts?.passcode &&
-        (session.role === "owner" || session.staffId === "st-owner")
-      ) {
-        const synced = await syncCredentials({ bootstrap: true });
-        if (synced.ok) {
-          result = await postSession();
-        } else {
-          result = synced;
-        }
-      }
+      // Owner re-bind on a wiped cookie is handled by /api/session itself
+      // (GARDEN_OWNER_PASSCODE). Do not open-claim via /api/credentials.
 
       if (!result.ok) {
         // Restore prior client session so a failed login does not half-enter.

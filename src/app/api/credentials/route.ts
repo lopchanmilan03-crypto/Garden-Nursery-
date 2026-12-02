@@ -39,9 +39,9 @@ type IncomingPerson = {
 
 /**
  * Sync per-person passcode hashes into a signed httpOnly cookie.
- * - Bootstrap: allowed only when Owner hash is unset (first Owner setup).
- * - Otherwise: requires a valid Owner session cookie.
- * Auth is passcode + Owner session only (no Cursor identity gate).
+ * Requires a valid Owner session cookie — no open first-visit Owner claim.
+ * First Owner bind on a device is done by POST /api/session against
+ * GARDEN_OWNER_PASSCODE (or local/dev fallback), which seeds the cookie.
  */
 export async function POST(request: Request) {
   const secret = getSessionSecret();
@@ -76,7 +76,7 @@ export async function POST(request: Request) {
   );
   const isOwnerSession = ownerSession?.role === "owner";
 
-  // Idempotent: bootstrap request when Owner already registered → no-op OK.
+  // Idempotent: stale client bootstrap after Owner is already registered.
   if (obj.bootstrap === true && ownerHash && !isOwnerSession) {
     return NextResponse.json({
       ok: true,
@@ -85,10 +85,12 @@ export async function POST(request: Request) {
     });
   }
 
-  const bootstrap = (!ownerHash && !isOwnerSession) || (obj.bootstrap === true && !ownerHash);
-
-  if (!isOwnerSession && !bootstrap) {
-    return NextResponse.json({ error: "Owner session required" }, { status: 403 });
+  // No unauthenticated Owner claim — credentials writes need Owner session.
+  if (!isOwnerSession) {
+    return NextResponse.json(
+      { error: "Owner session required" },
+      { status: 403 },
+    );
   }
 
   const next: CredStore = { people: { ...existing.people } };
@@ -102,16 +104,13 @@ export async function POST(request: Request) {
     if (!isAuthRole(roleRaw)) continue;
     const isOwner = id === "st-owner" || roleRaw === "owner";
 
-    // Bootstrap: only accept the Owner person.
-    if (bootstrap && !isOwner) continue;
-
     const passcode = typeof raw.passcode === "string" ? raw.passcode.trim() : "";
     if (!passcode) {
       // Clearing passcode removes server login for that person.
-      if (isOwnerSession && !isOwner) {
+      if (!isOwner) {
         delete next.people[id];
       }
-      if (isOwner && isOwnerSession) {
+      if (isOwner) {
         delete next.people["st-owner"];
       }
       continue;
@@ -147,13 +146,6 @@ export async function POST(request: Request) {
       name,
     };
     next.people[isOwner ? "st-owner" : id] = person;
-  }
-
-  if (bootstrap && !next.people["st-owner"]?.hash) {
-    return NextResponse.json(
-      { error: "Owner passcode required for bootstrap" },
-      { status: 400 },
-    );
   }
 
   const res = NextResponse.json({
