@@ -219,7 +219,7 @@ export default function LoginPage() {
       setBusy(true);
       setError("");
       navigating.current = true;
-      updateLoginPerson(livePendingPerson.id, { passcode: next }, { sync: false });
+      void updateLoginPerson(livePendingPerson.id, { passcode: next }, { sync: false });
       const person = {
         ...livePendingPerson,
         passcode: next,
