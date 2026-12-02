@@ -161,7 +161,13 @@ export default function LoginPage() {
       if (!result.ok) {
         navigating.current = false;
         setBusy(false);
-        setError(result.error || "Could not start session — try again");
+        const owner =
+          person.primaryRole === "owner" || person.id === "st-owner";
+        setError(
+          owner && /wrong passcode/i.test(result.error)
+            ? "Wrong Owner passcode — first bind must match the cafe Owner seed code"
+            : result.error || "Could not start session — try again",
+        );
         return;
       }
       const href =
@@ -202,12 +208,12 @@ export default function LoginPage() {
   async function submitPasscode() {
     if (!livePendingPerson || busy || navigating.current) return;
 
-    // First Owner login on this device: create + confirm locally, then mint
-    // via /api/session (seeds cookie from GARDEN_OWNER_PASSCODE — no open claim).
+    // First Owner bind on this device: must match GARDEN_OWNER_PASSCODE seed.
+    // Confirm field catches typos; localStorage is only updated after server OK.
     if (bootstrapOwner) {
       const next = passcode.trim();
       if (!next) {
-        setError("Enter Owner passcode");
+        setError("Enter Owner seed passcode");
         passcodeInputRef.current?.focus();
         return;
       }
@@ -219,7 +225,10 @@ export default function LoginPage() {
       setBusy(true);
       setError("");
       navigating.current = true;
-      void updateLoginPerson(livePendingPerson.id, { passcode: next }, { sync: false });
+      const ownerId = livePendingPerson.id;
+      const previousPass = livePendingPerson.passcode;
+      // Optimistic local write so post-login credential sync hashes the seed.
+      void updateLoginPerson(ownerId, { passcode: next }, { sync: false });
       const person = {
         ...livePendingPerson,
         passcode: next,
@@ -228,7 +237,36 @@ export default function LoginPage() {
       setPendingPerson(null);
       setPasscode("");
       setConfirmPasscode("");
-      await completeLoginPerson(person, next);
+      historyReturn.current = false;
+      try {
+        const result = await enterAsPerson(person.id, next);
+        if (!result.ok) {
+          // Roll back so a rejected seed does not look like a saved passcode.
+          void updateLoginPerson(
+            ownerId,
+            { passcode: previousPass },
+            { sync: false },
+          );
+          navigating.current = false;
+          setBusy(false);
+          setError(
+            /wrong passcode/i.test(result.error)
+              ? "Wrong Owner seed passcode — it must match the cafe Owner code (not a new invent-your-own code)"
+              : result.error || "Could not start session — try again",
+          );
+          return;
+        }
+        window.location.replace(ROLE_HOME.owner);
+      } catch {
+        void updateLoginPerson(
+          ownerId,
+          { passcode: previousPass },
+          { sync: false },
+        );
+        navigating.current = false;
+        setBusy(false);
+        setError("Could not start session — try again");
+      }
       return;
     }
 
@@ -238,7 +276,12 @@ export default function LoginPage() {
       passcodeInputRef.current?.focus();
       return;
     }
-    if (!checkPersonPasscode(livePendingPerson, passcode)) {
+    // Owner: always verify on the server (seed or cookie hash). Skipping the
+    // local-only check avoids stale localStorage after a failed seed attempt.
+    if (
+      !isOwnerPerson(livePendingPerson) &&
+      !checkPersonPasscode(livePendingPerson, passcode)
+    ) {
       setPasscode("");
       setError("Wrong passcode — try again");
       passcodeInputRef.current?.focus();
@@ -249,11 +292,17 @@ export default function LoginPage() {
     setBusy(true);
     setError("");
     navigating.current = true;
+    if (isOwnerPerson(person)) {
+      void updateLoginPerson(person.id, { passcode: code }, { sync: false });
+    }
     setPendingRole(null);
     setPendingPerson(null);
     setPasscode("");
     setConfirmPasscode("");
-    await completeLoginPerson(person, code);
+    await completeLoginPerson(
+      isOwnerPerson(person) ? { ...person, passcode: code } : person,
+      code,
+    );
   }
 
   function cancelPasscode() {
@@ -304,8 +353,8 @@ export default function LoginPage() {
               {restaurant.name}
             </h1>
             <p className="mt-3 max-w-[18rem] text-sm leading-relaxed text-[var(--garden-ink)]/65">
-              Pick a role, then your name, then enter a passcode. Owner creates
-              one on first tap if unset.
+              Phone-first cafe ops. Pick a role, then your name, then enter a
+              passcode. First Owner login uses the cafe Owner seed code.
             </p>
           </header>
 
@@ -313,14 +362,14 @@ export default function LoginPage() {
             {livePendingPerson ? (
               <div className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/15">
                 <p className="text-[10px] uppercase tracking-[0.22em] text-[var(--garden-leaf)]">
-                  {bootstrapOwner ? "Create passcode" : "Passcode"}
+                  {bootstrapOwner ? "Owner seed passcode" : "Passcode"}
                 </p>
                 <p className="mt-1 font-semibold text-[var(--garden-deep)]">
                   {livePendingPerson.name}
                 </p>
                 <p className="mt-1 text-xs text-[var(--garden-ink)]/55">
                   {bootstrapOwner
-                    ? "First time on this device — enter and confirm the cafe Owner passcode."
+                    ? "First time on this phone — enter and confirm the cafe Owner seed code (then change it later in Manage Staff)."
                     : personPasscodeIsSet(livePendingPerson)
                       ? `Enter as ${labels[livePendingPerson.primaryRole]}`
                       : "Owner must set this passcode in Manage Staff first."}
@@ -347,7 +396,7 @@ export default function LoginPage() {
                       if (error) setError("");
                     }}
                     placeholder={
-                      bootstrapOwner ? "Owner passcode" : "Passcode"
+                      bootstrapOwner ? "Owner seed passcode" : "Passcode"
                     }
                     className="h-12 w-full rounded-xl border border-[var(--garden-leaf)]/20 bg-[var(--garden-fog)]/60 px-3 text-base text-[var(--garden-deep)] outline-none focus:border-[var(--garden-leaf)]"
                   />
@@ -388,7 +437,7 @@ export default function LoginPage() {
                       }
                       className="flex min-h-12 items-center justify-center rounded-xl bg-[var(--garden-deep)] text-sm font-semibold text-white disabled:opacity-60"
                     >
-                      {bootstrapOwner ? "Save & enter" : "Enter"}
+                      {bootstrapOwner ? "Enter" : "Enter"}
                     </button>
                   </div>
                 </form>
@@ -421,7 +470,7 @@ export default function LoginPage() {
                           <span>{person.name}</span>
                           <span className="text-[11px] font-medium text-[var(--garden-ink)]/45">
                             {isOwnerPerson(person) && !personPasscodeIsSet(person)
-                              ? "Create"
+                              ? "Seed"
                               : personPasscodeIsSet(person)
                                 ? "Passcode"
                                 : "Not set"}
