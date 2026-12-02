@@ -19,6 +19,7 @@ import {
   buildDishCostRows,
   createSeedState,
   deductStockForLines,
+  withDemoStockLevels,
   expenseHotspots,
   minutesBetween,
   monthlyTargetProgress,
@@ -98,9 +99,10 @@ import {
  * Current durable ops key. Bump only when seed baseline must force a soft
  * refresh — always migrate legacy → current (never delete-first).
  */
-/** Soft-refresh v17: per-person login + permissions (Manage Staff). */
-const STORAGE_KEY = "garden-restaurant-ops-v17";
+/** Soft-refresh v18: demo stock levels + Owner Out/Low correlation. */
+const STORAGE_KEY = "garden-restaurant-ops-v18";
 const LEGACY_STORAGE_KEYS = [
+  "garden-restaurant-ops-v17",
   "garden-restaurant-ops-v16",
   "garden-restaurant-ops-v15",
   "garden-restaurant-ops-v14",
@@ -501,7 +503,10 @@ function mergeSeedBaseline(): OpsState {
   return mergeSeedCache;
 }
 
-function mergeState(parsed: Partial<OpsState>): OpsState {
+function mergeState(
+  parsed: Partial<OpsState>,
+  opts?: { applyDemoStock?: boolean },
+): OpsState {
   const seed = mergeSeedBaseline();
   const baseMenu = parsed.menuItems?.length ? parsed.menuItems : seed.menuItems;
   // Soft-refresh: bring in new seed drinks / price updates for known ids
@@ -535,7 +540,12 @@ function mergeState(parsed: Partial<OpsState>): OpsState {
     parsed.loginPeople,
     parsed.settings?.rolePasscodes,
   );
+  // Soft-fill demo qty only when migrating legacy zero-baseline → v18.
+  // Never refill on every hydrate (Owner may intentionally empty stock).
   let stock = parsed.stock?.length ? parsed.stock : seed.stock;
+  if (opts?.applyDemoStock) {
+    stock = withDemoStockLevels(stock, seed.stock);
+  }
   const rawPacks = mergeMissingSeedPacks(
     parsed.ingredientPacks?.length
       ? parsed.ingredientPacks
@@ -789,8 +799,11 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     try {
       const found = readOpsRawFromStorage();
       if (found) {
-        const merged = mergeState(JSON.parse(found.raw) as Partial<OpsState>);
-        // v17: role passcodes already folded into loginPeople by mergeLoginPeople.
+        const merged = mergeState(
+          JSON.parse(found.raw) as Partial<OpsState>,
+          { applyDemoStock: found.fromLegacy },
+        );
+        // Role passcodes already folded into loginPeople by mergeLoginPeople.
         // Clear legacy role secrets from settings so they aren't re-applied later.
         if (found.fromLegacy) {
           merged.settings = {

@@ -24,7 +24,8 @@ import {
   orderBillBreakdown,
   seedWeekSeries,
   payMethodLabel,
-  stockAlertLevel,
+  stockStatusLabel,
+  stockStatusSortRank,
   type PayMethod,
 } from "@/lib/demo-data";
 import { useOps } from "@/lib/ops-store";
@@ -141,6 +142,11 @@ function AdminInner() {
     [metrics.sale, metrics.kharcha],
   );
 
+  const outStockCount = useMemo(
+    () => metrics.lowStock.filter((s) => s.qty <= 0).length,
+    [metrics.lowStock],
+  );
+
   const navTabs: NavTab[] = [
     {
       label: "Dash",
@@ -225,9 +231,16 @@ function AdminInner() {
             <button
               type="button"
               onClick={() => goTab("stock")}
-              className="rounded-full bg-amber-100 px-3 py-1 text-[11px] font-semibold text-amber-950"
+              className={cn(
+                "rounded-full px-3 py-1 text-[11px] font-semibold",
+                outStockCount > 0
+                  ? "bg-red-100 text-red-900"
+                  : "bg-amber-100 text-amber-950",
+              )}
             >
-              {metrics.lowStock.length} low stock
+              {outStockCount > 0
+                ? `${outStockCount} out · ${metrics.lowStock.length - outStockCount} low`
+                : `${metrics.lowStock.length} low`}
             </button>
           )}
         </div>
@@ -303,8 +316,8 @@ function AdminInner() {
                 onClick={() => goTab("cost")}
               />
               <Quick
-                label="Low stock"
-                value={String(metrics.lowStock.length)}
+                label="Out / Low"
+                value={`${outStockCount} / ${metrics.lowStock.length - outStockCount}`}
                 onClick={() => goTab("stock")}
               />
             </div>
@@ -458,7 +471,7 @@ function AdminInner() {
             <section className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
               <div className="flex items-center justify-between gap-2">
                 <p className="font-semibold text-[var(--garden-deep)]">
-                  Low stock
+                  Stock · Out / Low
                 </p>
                 <button
                   type="button"
@@ -474,29 +487,36 @@ function AdminInner() {
                 </p>
               ) : (
                 <ul className="mt-3 space-y-2">
-                  {metrics.lowStock.slice(0, 4).map((row) => {
-                    const level = stockAlertLevel(row);
-                    return (
-                      <li
-                        key={row.id}
-                        className="flex items-center justify-between gap-2 text-sm"
-                      >
-                        <span className="min-w-0 truncate font-medium">
-                          {row.name}
-                        </span>
-                        <span
-                          className={cn(
-                            "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                            level === "critical"
-                              ? "bg-red-100 text-red-900"
-                              : "bg-amber-100 text-amber-950",
-                          )}
+                  {[...metrics.lowStock]
+                    .sort(
+                      (a, b) =>
+                        stockStatusSortRank(a) - stockStatusSortRank(b),
+                    )
+                    .slice(0, 6)
+                    .map((row) => {
+                      const status = stockStatusLabel(row);
+                      return (
+                        <li
+                          key={row.id}
+                          className="flex items-center justify-between gap-2 text-sm"
                         >
-                          {row.qty} {row.unit}
-                        </span>
-                      </li>
-                    );
-                  })}
+                          <span className="min-w-0 truncate font-medium">
+                            {row.name}
+                          </span>
+                          <span
+                            className={cn(
+                              "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                              status === "out"
+                                ? "bg-red-100 text-red-900"
+                                : "bg-amber-100 text-amber-950",
+                            )}
+                          >
+                            {status === "out" ? "Out" : "Low"} · {row.qty}{" "}
+                            {row.unit}
+                          </span>
+                        </li>
+                      );
+                    })}
                 </ul>
               )}
             </section>
