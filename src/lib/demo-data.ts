@@ -395,6 +395,18 @@ export const menuCategories: { id: MenuCategory; label: string }[] = [
   { id: "sweets", label: "Something sweet" },
 ];
 
+/** Owner Food tab labels — matches the category chips Milan pointed at. */
+export const ownerMenuCategories: { id: MenuCategory; label: string }[] = [
+  { id: "mains", label: "Mains" },
+  { id: "sides", label: "Sides" },
+  { id: "coffee", label: "Coffee" },
+  { id: "coffee-alt", label: "Alternatives" },
+  { id: "milkshake", label: "Milkshake" },
+  { id: "iced-tea", label: "Iced Tea" },
+  { id: "drinks", label: "Filter & chiya" },
+  { id: "sweets", label: "Sweets" },
+];
+
 /**
  * Cafe menu — plates + full coffee / alternatives / milkshake / iced tea board.
  * Drink costs ≈ recipe COGS from shared ingredient packs (Kathmandu cafe packs).
@@ -2421,13 +2433,18 @@ export function syncOverheadExpenses(
   return [...synced, ...kept];
 }
 
+/** Approx COGS seed for Owner-added food (also used as initial pack cost). */
+export function defaultPackCost(sellPrice: number) {
+  return Math.max(10, Math.round(sellPrice * 0.35));
+}
+
 /** Default pack + recipe when Owner adds a food item. */
 export function createCostingForNewDish(item: MenuItem): {
   pack: IngredientPack;
   recipe: DishCostRecipe;
 } {
   const packId = `pack-${item.id}-main`;
-  const packCost = item.cost ?? Math.max(10, Math.round(item.price * 0.35));
+  const packCost = item.cost ?? defaultPackCost(item.price);
   return {
     pack: {
       id: packId,

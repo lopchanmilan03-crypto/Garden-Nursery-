@@ -2,8 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { SoftNumberInput } from "@/components/soft-number-input";
+import {
+  defaultPackCost,
+  ownerMenuCategories,
+  yearSalesTargetSummary,
+} from "@/lib/demo-data";
 import type { MenuCategory } from "@/lib/demo-data";
-import { yearSalesTargetSummary } from "@/lib/demo-data";
 import { useOps } from "@/lib/ops-store";
 import { cn, formatNpr } from "@/lib/utils";
 
@@ -35,7 +39,11 @@ export function CostTargetsPanel() {
     removeMenuItem,
   } = useOps();
   const [openId, setOpenId] = useState<string | null>("chiya");
-  const [newDish, setNewDish] = useState({ name: "", price: "" });
+  const [newDish, setNewDish] = useState<{
+    name: string;
+    price: string;
+    category: MenuCategory;
+  }>({ name: "", price: "", category: "mains" });
   const [newPack, setNewPack] = useState({
     name: "",
     packCost: "",
@@ -92,17 +100,24 @@ export function CostTargetsPanel() {
     const price = Number(newDish.price);
     if (!name || !Number.isFinite(price) || price < 0) return;
     const id = `dish-${Date.now()}`;
+    const packCost = defaultPackCost(price);
     addMenuItem(
       {
         id,
         name,
-        description: "Owner-added dish",
+        description: "Owner-added food",
         price,
-        category: "mains" as MenuCategory,
+        cost: packCost,
+        category: newDish.category,
       },
-      { createPack: false },
+      {
+        createPack: true,
+        packCost,
+        yieldQty: 10,
+        yieldLabel: "portion",
+      },
     );
-    setNewDish({ name: "", price: "" });
+    setNewDish({ name: "", price: "", category: newDish.category });
     setOpenId(id);
   }
 
@@ -624,12 +639,12 @@ export function CostTargetsPanel() {
           Add food item
         </p>
         <p className="mt-1 text-xs text-[var(--garden-ink)]/50">
-          Starts empty — attach ingredients on the dish card
+          Same as Food tab — seeds a Cost pack; link stock SKU on the pack
         </p>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <input
             className={cn(fieldClass, "col-span-2")}
-            placeholder="Dish name"
+            placeholder="Food name"
             value={newDish.name}
             onChange={(e) =>
               setNewDish((d) => ({ ...d, name: e.target.value }))
@@ -644,13 +659,32 @@ export function CostTargetsPanel() {
               setNewDish((d) => ({ ...d, price: e.target.value }))
             }
           />
+          <div className="col-span-2 flex flex-wrap gap-1.5">
+            {ownerMenuCategories.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() =>
+                  setNewDish((d) => ({ ...d, category: c.id }))
+                }
+                className={cn(
+                  "rounded-xl px-3 py-2 text-xs font-semibold",
+                  newDish.category === c.id
+                    ? "bg-[var(--garden-deep)] text-white"
+                    : "bg-[var(--garden-fog)] text-[var(--garden-deep)]",
+                )}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
         </div>
         <button
           type="button"
           onClick={addFoodItem}
           className="mt-3 flex min-h-12 w-full items-center justify-center rounded-2xl bg-[var(--garden-deep)] text-sm font-semibold text-white"
         >
-          Add dish
+          Add food
         </button>
       </section>
 

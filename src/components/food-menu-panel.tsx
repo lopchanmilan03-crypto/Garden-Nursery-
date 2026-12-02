@@ -7,25 +7,22 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import type { MenuCategory, MenuItem } from "@/lib/demo-data";
+import {
+  defaultPackCost,
+  ownerMenuCategories,
+  type MenuCategory,
+  type MenuItem,
+} from "@/lib/demo-data";
 import { useOps } from "@/lib/ops-store";
 import { cn, formatNpr } from "@/lib/utils";
 
-const CATEGORIES: { id: MenuCategory; label: string }[] = [
-  { id: "mains", label: "Mains" },
-  { id: "sides", label: "Sides" },
-  { id: "coffee", label: "Coffee" },
-  { id: "coffee-alt", label: "Alternatives" },
-  { id: "milkshake", label: "Milkshake" },
-  { id: "iced-tea", label: "Iced Tea" },
-  { id: "drinks", label: "Filter & chiya" },
-  { id: "sweets", label: "Sweets" },
-];
+const CATEGORIES = ownerMenuCategories;
 
 const fieldClass =
   "h-11 w-full rounded-xl border border-[var(--garden-leaf)]/15 bg-white px-3 text-sm font-semibold text-[var(--garden-deep)]";
 
 const SUGGESTION_LIMIT = 8;
+const CATEGORY_IDS = new Set<MenuCategory>(CATEGORIES.map((c) => c.id));
 
 function matchesQuery(name: string, q: string) {
   return name.toLowerCase().includes(q);
@@ -35,20 +32,35 @@ function categoryLabel(id: MenuCategory) {
   return CATEGORIES.find((c) => c.id === id)?.label ?? id;
 }
 
-/** Owner Food tab — add/delete dishes on the shared menu (staff / cashier / cost). */
+function asMenuCategory(value: string): MenuCategory | null {
+  return CATEGORY_IDS.has(value as MenuCategory)
+    ? (value as MenuCategory)
+    : null;
+}
+
+/** Owner Food tab — add/edit/delete dishes on the shared menu (staff / cashier / cost). */
 export function FoodMenuPanel() {
-  const { state, addMenuItem, removeMenuItem, updateMenuItem } = useOps();
+  const {
+    state,
+    addMenuItem,
+    removeMenuItem,
+    updateMenuItem,
+    updateIngredientPack,
+  } = useOps();
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [category, setCategory] = useState<MenuCategory>("mains");
   const [filter, setFilter] = useState<MenuCategory | "all">("all");
+  const [formOpen, setFormOpen] = useState(true);
   const [query, setQuery] = useState("");
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [pendingFocusId, setPendingFocusId] = useState<string | null>(null);
+  const [justAddedId, setJustAddedId] = useState<string | null>(null);
 
   const itemRefs = useRef(new Map<string, HTMLLIElement>());
+  const addFormRef = useRef<HTMLElement>(null);
   const searchWrapRef = useRef<HTMLDivElement>(null);
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const exactMatchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -63,6 +75,8 @@ export function FoodMenuPanel() {
   useEffect(() => {
     suggestOpenRef.current = suggestOpen;
   }, [suggestOpen]);
+
+  const addCategory = filter === "all" ? category : filter;
 
   const items = state.menuItems.filter(
     (m) => filter === "all" || m.category === filter,
@@ -171,7 +185,21 @@ export function FoodMenuPanel() {
     };
   }, []);
 
-  function addDish() {
+  function selectFilter(next: MenuCategory | "all") {
+    setFilter(next);
+    if (next !== "all") setCategory(next);
+  }
+
+  function openAddForm() {
+    setFormOpen(true);
+    requestAnimationFrame(() => {
+      addFormRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      const input = addFormRef.current?.querySelector("input");
+      if (input instanceof HTMLInputElement) input.focus();
+    });
+  }
+
+  function addFood() {
     const trimmed = name.trim();
     const n = Number(price);
     if (!trimmed || !Number.isFinite(n) || n < 0) return;
@@ -179,13 +207,26 @@ export function FoodMenuPanel() {
     const item: MenuItem = {
       id,
       name: trimmed,
-      description: "Owner-added dish",
+      description: "Owner-added food",
       price: n,
-      category,
+      cost: defaultPackCost(n),
+      category: addCategory,
     };
-    addMenuItem(item, { createPack: false });
+    // Seed a Cost pack + attach it so Owner can link stockSkuId later (GR-72).
+    addMenuItem(item, {
+      createPack: true,
+      packCost: defaultPackCost(n),
+      yieldQty: 10,
+      yieldLabel: "portion",
+    });
     setName("");
     setPrice("");
+    setJustAddedId(id);
+    flashHighlight(id);
+    setPendingFocusId(id);
+    window.setTimeout(() => {
+      setJustAddedId((current) => (current === id ? null : current));
+    }, 5000);
   }
 
   function onSearchChange(value: string) {
@@ -247,55 +288,10 @@ export function FoodMenuPanel() {
           Food
         </h2>
         <p className="mt-1 text-sm text-[var(--garden-ink)]/55">
-          Shared menu for Staff, Cashier, Kitchen &amp; Cost · add or delete
-          dishes
+          Shared menu for Staff, Cashier &amp; Kitchen · add food into a
+          category chip, then link packs in Cost
         </p>
       </div>
-
-      <section className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
-        <p className="font-semibold text-[var(--garden-deep)]">Add dish</p>
-        <div className="mt-3 space-y-2">
-          <input
-            className={fieldClass}
-            placeholder="Dish name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            aria-label="Dish name"
-          />
-          <input
-            className={fieldClass}
-            inputMode="decimal"
-            placeholder="Sell price NPR"
-            value={price}
-            onChange={(e) => setPrice(e.target.value)}
-            aria-label="Sell price NPR"
-          />
-          <div className="flex flex-wrap gap-1.5">
-            {CATEGORIES.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => setCategory(c.id)}
-                className={cn(
-                  "rounded-xl px-3 py-2 text-xs font-semibold",
-                  category === c.id
-                    ? "bg-[var(--garden-deep)] text-white"
-                    : "bg-[var(--garden-fog)] text-[var(--garden-deep)]",
-                )}
-              >
-                {c.label}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={addDish}
-            className="flex min-h-12 w-full items-center justify-center rounded-2xl bg-[var(--garden-deep)] text-sm font-semibold text-white"
-          >
-            Add to menu
-          </button>
-        </div>
-      </section>
 
       <div ref={searchWrapRef} className="relative space-y-2">
         <label className="block">
@@ -386,7 +382,7 @@ export function FoodMenuPanel() {
       <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-0.5">
         <button
           type="button"
-          onClick={() => setFilter("all")}
+          onClick={() => selectFilter("all")}
           className={cn(
             "shrink-0 rounded-xl px-3 py-2 text-xs font-semibold",
             filter === "all"
@@ -404,7 +400,7 @@ export function FoodMenuPanel() {
             <button
               key={c.id}
               type="button"
-              onClick={() => setFilter(c.id)}
+              onClick={() => selectFilter(c.id)}
               className={cn(
                 "shrink-0 rounded-xl px-3 py-2 text-xs font-semibold",
                 filter === c.id
@@ -418,9 +414,106 @@ export function FoodMenuPanel() {
         })}
       </div>
 
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm text-[var(--garden-ink)]/55">
+          {filter === "all"
+            ? "Pick a category chip, then add food"
+            : `Adding into ${categoryLabel(filter)}`}
+        </p>
+        {!formOpen && (
+          <button
+            type="button"
+            onClick={openAddForm}
+            className="shrink-0 rounded-xl bg-[var(--garden-deep)] px-3 py-2 text-xs font-semibold text-white"
+          >
+            Add food
+          </button>
+        )}
+      </div>
+
+      {formOpen && (
+        <section
+          ref={addFormRef}
+          className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="font-semibold text-[var(--garden-deep)]">Add food</p>
+              <p className="mt-0.5 text-xs text-[var(--garden-ink)]/50">
+                Goes on Staff order board · Cost pack starts ready to link
+                stock
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFormOpen(false)}
+              className="shrink-0 rounded-xl px-2 py-1 text-xs font-semibold text-[var(--garden-ink)]/45"
+              aria-label="Hide add food form"
+            >
+              Hide
+            </button>
+          </div>
+          <div className="mt-3 space-y-2">
+            <input
+              className={fieldClass}
+              placeholder="Food name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              aria-label="Food name"
+            />
+            <input
+              className={fieldClass}
+              inputMode="decimal"
+              placeholder="Sell price NPR"
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+              aria-label="Sell price NPR"
+            />
+            {filter === "all" ? (
+              <div className="flex flex-wrap gap-1.5">
+                {CATEGORIES.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setCategory(c.id)}
+                    className={cn(
+                      "rounded-xl px-3 py-2 text-xs font-semibold",
+                      category === c.id
+                        ? "bg-[var(--garden-deep)] text-white"
+                        : "bg-[var(--garden-fog)] text-[var(--garden-deep)]",
+                    )}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="rounded-xl bg-[var(--garden-fog)]/70 px-3 py-2 text-xs font-semibold text-[var(--garden-deep)]">
+                Category · {categoryLabel(filter)}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={addFood}
+              className="flex min-h-12 w-full items-center justify-center rounded-2xl bg-[var(--garden-deep)] text-sm font-semibold text-white"
+            >
+              Add food to {categoryLabel(addCategory)}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {justAddedId && (
+        <p className="rounded-2xl bg-[var(--garden-fog)]/80 px-4 py-3 text-sm text-[var(--garden-deep)]">
+          Added. Link ingredients under{" "}
+          <span className="font-semibold">Cost</span> when you are ready
+          (stock deduct follows the pack).
+        </p>
+      )}
+
       {items.length === 0 ? (
         <p className="rounded-2xl bg-[var(--garden-fog)]/70 px-4 py-6 text-center text-sm text-[var(--garden-ink)]/50">
-          No dishes in this category
+          No food in this category yet — use Add food above
         </p>
       ) : (
         <ul className="space-y-2">
@@ -439,13 +532,55 @@ export function FoodMenuPanel() {
               )}
             >
               <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold text-[var(--garden-deep)]">
-                    {item.name}
-                  </p>
-                  <p className="text-[11px] uppercase tracking-wide text-[var(--garden-ink)]/45">
-                    {item.category}
-                  </p>
+                <div className="min-w-0 flex-1 space-y-2">
+                  <label className="block text-[11px] text-[var(--garden-ink)]/50">
+                    Name
+                    <input
+                      className={cn(fieldClass, "mt-1")}
+                      defaultValue={item.name}
+                      key={`${item.id}-name-${item.name}`}
+                      onBlur={(e) => {
+                        const next = e.target.value.trim();
+                        if (!next) {
+                          e.target.value = item.name;
+                          return;
+                        }
+                        if (next === item.name) return;
+                        updateMenuItem(item.id, { name: next });
+                        const ownedPack = state.ingredientPacks.find(
+                          (p) => p.ownedByMenuItemId === item.id,
+                        );
+                        if (ownedPack) {
+                          updateIngredientPack(ownedPack.id, {
+                            name: `${next} pack`,
+                          });
+                        }
+                      }}
+                      aria-label={`${item.name} name`}
+                    />
+                  </label>
+                  <label className="block text-[11px] text-[var(--garden-ink)]/50">
+                    Category
+                    <select
+                      className={cn(fieldClass, "mt-1")}
+                      value={item.category}
+                      onChange={(e) => {
+                        const next = asMenuCategory(e.target.value);
+                        if (!next || next === item.category) return;
+                        updateMenuItem(item.id, { category: next });
+                        if (filter !== "all" && filter !== next) {
+                          setFilter(next);
+                        }
+                      }}
+                      aria-label={`${item.name} category`}
+                    >
+                      {CATEGORIES.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </div>
                 <button
                   type="button"
@@ -457,6 +592,7 @@ export function FoodMenuPanel() {
                       return;
                     }
                     removeMenuItem(item.id);
+                    if (justAddedId === item.id) setJustAddedId(null);
                   }}
                   className="shrink-0 rounded-xl px-3 py-2 text-xs font-semibold text-red-800"
                 >
@@ -469,7 +605,7 @@ export function FoodMenuPanel() {
                   className={cn(fieldClass, "mt-1")}
                   inputMode="decimal"
                   defaultValue={String(item.price)}
-                  key={`${item.id}-${item.price}`}
+                  key={`${item.id}-price-${item.price}`}
                   onBlur={(e) => {
                     const n = Number(e.target.value);
                     if (!Number.isFinite(n) || n < 0) {
@@ -482,7 +618,7 @@ export function FoodMenuPanel() {
                 />
               </label>
               <p className="mt-1.5 text-xs text-[var(--garden-ink)]/45">
-                Live sell · {formatNpr(item.price)}
+                Live sell · {formatNpr(item.price)} · Staff can order this now
               </p>
             </li>
           ))}
