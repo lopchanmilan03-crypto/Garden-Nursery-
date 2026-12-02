@@ -15,9 +15,6 @@ import {
 
 export const CREDS_COOKIE = "garden-ops-creds";
 
-/** Local/dev only — never used when GARDEN_SESSION_SECRET is set. */
-const LOCAL_DEV_SECRET = "garden-local-dev-only";
-
 export type CredPerson = {
   hash: string;
   role: AuthRole;
@@ -29,12 +26,15 @@ export type CredStore = {
   people: Record<string, CredPerson>;
 };
 
+/**
+ * HMAC key for session + credential cookies.
+ * Must come from env (GARDEN_SESSION_SECRET) — never a hardcoded fallback
+ * in shipped source (forgers could mint Owner cookies).
+ * Local: set it in gitignored `.env.local` (see `.env.example`).
+ */
 export function getSessionSecret(): string | null {
   const fromEnv = process.env.GARDEN_SESSION_SECRET?.trim();
-  if (fromEnv) return fromEnv;
-  // Mock fallback for local `next dev` / VM (publish binds real secret).
-  if (process.env.NODE_ENV !== "production") return LOCAL_DEV_SECRET;
-  return null;
+  return fromEnv || null;
 }
 
 /**
