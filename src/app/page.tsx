@@ -216,10 +216,15 @@ export default function LoginPage() {
         setError("Passcodes do not match — try again");
         return;
       }
+      setBusy(true);
+      setError("");
+      navigating.current = true;
       // Skip auto-sync — we await bootstrap sync ourselves (avoids a 403 race).
       updateLoginPerson(livePendingPerson.id, { passcode: next }, { sync: false });
       const synced = await syncCredentials({ bootstrap: true });
       if (!synced.ok) {
+        navigating.current = false;
+        setBusy(false);
         setError(
           synced.error || "Could not save Owner passcode — try again",
         );
@@ -251,6 +256,9 @@ export default function LoginPage() {
     }
     const person = livePendingPerson;
     const code = passcode.trim();
+    setBusy(true);
+    setError("");
+    navigating.current = true;
     // Owner may re-bind server hashes if the credential cookie was cleared.
     if (isOwnerPerson(person)) {
       const synced = await syncCredentials({ bootstrap: true });
@@ -258,6 +266,8 @@ export default function LoginPage() {
         // Soft: applySession also retries bootstrap when needCredentials.
         // Hard-fail only when the server is clearly misconfigured.
         if (/GARDEN_SESSION_SECRET|not configured|Sign in to Cursor/i.test(synced.error)) {
+          navigating.current = false;
+          setBusy(false);
           setError(synced.error);
           return;
         }

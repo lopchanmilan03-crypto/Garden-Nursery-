@@ -1097,12 +1097,17 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       }
 
       // After a successful Owner login, push every staff hash so other roles
-      // can mint sessions without waiting for Manage Staff.
+      // can mint sessions without waiting for Manage Staff. Await so a
+      // following navigation does not abort the credentials POST.
       if (
         opts?.passcode &&
         (session.role === "owner" || session.staffId === "st-owner")
       ) {
-        void syncCredentials();
+        const fullSync = await syncCredentials();
+        if (!fullSync.ok) {
+          // Session cookie is already valid; staff sync can retry from Manage Staff.
+          // Do not fail Owner login for a secondary sync hiccup.
+        }
       }
 
       return result;
