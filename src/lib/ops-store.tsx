@@ -1360,12 +1360,17 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         packCost?: number;
         yieldQty?: number;
         yieldLabel?: string;
-        /** When true, also add a shared pack (not auto-attached). */
+        /**
+         * When not false and packCost is set, create a Cost pack and attach it
+         * so Kitchen stock deduct / Cost tab can reuse GR-72 patterns.
+         */
         createPack?: boolean;
       },
     ) =>
       patch((s) => {
         const nextPacks = [...s.ingredientPacks];
+        let recipeIngredients: DishIngredientUse[] = [];
+        let recipeNote: string | undefined;
         if (costingOpts?.createPack !== false && costingOpts?.packCost != null) {
           const costing = createCostingForNewDish(item);
           if (costingOpts.packCost != null) {
@@ -1377,8 +1382,9 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           if (costingOpts.yieldLabel) {
             costing.pack.yieldLabel = costingOpts.yieldLabel;
           }
-          // Shared list only — dish starts with no attached ingredients
           nextPacks.push(costing.pack);
+          recipeIngredients = costing.recipe.ingredients;
+          recipeNote = costing.recipe.note;
         }
         return {
           ...s,
@@ -1386,7 +1392,11 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           ingredientPacks: nextPacks,
           dishCostRecipes: [
             ...s.dishCostRecipes,
-            { menuItemId: item.id, ingredients: [] },
+            {
+              menuItemId: item.id,
+              ingredients: recipeIngredients,
+              ...(recipeNote ? { note: recipeNote } : {}),
+            },
           ],
         };
       }),
