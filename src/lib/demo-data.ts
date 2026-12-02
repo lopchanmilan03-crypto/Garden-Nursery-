@@ -1295,36 +1295,40 @@ export const demoOrders = seedOrders;
 
 export const seedKitchenTickets: KitchenTicket[] = [];
 
+/**
+ * Demo stock levels — mix of OK / Low / Out so Owner can spot restocks.
+ * Kitchen Start deducts via Cost recipes (pack → stockSkuId).
+ */
 export const seedStock: StockItem[] = [
-  { id: "sku-dal", name: "Masoor dal", unit: "kg", qty: 0, lowAt: 4, category: "Dry" },
+  { id: "sku-dal", name: "Masoor dal", unit: "kg", qty: 8, lowAt: 4, category: "Dry" },
   { id: "sku-noodles", name: "Thukpa noodles", unit: "kg", qty: 0, lowAt: 5, category: "Dry" },
-  { id: "sku-momo", name: "Momo wrappers", unit: "pack", qty: 0, lowAt: 6, category: "Frozen" },
-  { id: "sku-flour", name: "Atta / flour", unit: "kg", qty: 0, lowAt: 5, category: "Dry" },
-  { id: "sku-greens", name: "Garden greens", unit: "bunch", qty: 0, lowAt: 6, category: "Fresh" },
+  { id: "sku-momo", name: "Momo wrappers", unit: "pack", qty: 3, lowAt: 6, category: "Frozen" },
+  { id: "sku-flour", name: "Atta / flour", unit: "kg", qty: 12, lowAt: 5, category: "Dry" },
+  { id: "sku-greens", name: "Garden greens", unit: "bunch", qty: 10, lowAt: 6, category: "Fresh" },
   { id: "sku-potato", name: "Potato", unit: "kg", qty: 0, lowAt: 8, category: "Fresh" },
-  { id: "sku-tea", name: "Chiya / black tea", unit: "kg", qty: 0, lowAt: 1, category: "Beverage" },
-  { id: "sku-coffee", name: "Nepali beans", unit: "kg", qty: 0, lowAt: 1.5, category: "Beverage" },
-  { id: "sku-lemon", name: "Lemon", unit: "kg", qty: 0, lowAt: 2, category: "Fresh" },
-  { id: "sku-yogurt", name: "Yogurt", unit: "L", qty: 0, lowAt: 4, category: "Dairy" },
-  { id: "sku-milk", name: "Milk", unit: "L", qty: 0, lowAt: 4, category: "Dairy" },
-  { id: "sku-rice", name: "Rice (sel)", unit: "kg", qty: 0, lowAt: 5, category: "Dry" },
-  { id: "sku-cocoa", name: "Cocoa powder", unit: "kg", qty: 0, lowAt: 1, category: "Baking" },
+  { id: "sku-tea", name: "Chiya / black tea", unit: "kg", qty: 0.4, lowAt: 1, category: "Beverage" },
+  { id: "sku-coffee", name: "Nepali beans", unit: "kg", qty: 4, lowAt: 1.5, category: "Beverage" },
+  { id: "sku-lemon", name: "Lemon", unit: "kg", qty: 1.2, lowAt: 2, category: "Fresh" },
+  { id: "sku-yogurt", name: "Yogurt", unit: "L", qty: 6, lowAt: 4, category: "Dairy" },
+  { id: "sku-milk", name: "Milk", unit: "L", qty: 2, lowAt: 4, category: "Dairy" },
+  { id: "sku-rice", name: "Rice (sel)", unit: "kg", qty: 9, lowAt: 5, category: "Dry" },
+  { id: "sku-cocoa", name: "Cocoa powder", unit: "kg", qty: 1.5, lowAt: 1, category: "Baking" },
   // Shared drink SKUs (kitchen deduct via Cost packs)
-  { id: "sku-choc-syrup", name: "Chocolate syrup", unit: "bottle", qty: 0, lowAt: 2, category: "Beverage" },
-  { id: "sku-caramel", name: "Caramel syrup", unit: "bottle", qty: 0, lowAt: 2, category: "Beverage" },
-  { id: "sku-ice-cream", name: "Vanilla ice cream", unit: "L", qty: 0, lowAt: 3, category: "Dairy" },
-  { id: "sku-oreo", name: "Oreo cookies", unit: "pack", qty: 0, lowAt: 3, category: "Dry" },
+  { id: "sku-choc-syrup", name: "Chocolate syrup", unit: "bottle", qty: 3, lowAt: 2, category: "Beverage" },
+  { id: "sku-caramel", name: "Caramel syrup", unit: "bottle", qty: 1, lowAt: 2, category: "Beverage" },
+  { id: "sku-ice-cream", name: "Vanilla ice cream", unit: "L", qty: 5, lowAt: 3, category: "Dairy" },
+  { id: "sku-oreo", name: "Oreo cookies", unit: "pack", qty: 4, lowAt: 3, category: "Dry" },
   { id: "sku-mint", name: "Fresh mint", unit: "bunch", qty: 0, lowAt: 4, category: "Fresh" },
-  { id: "sku-honey", name: "Honey", unit: "kg", qty: 0, lowAt: 1, category: "Dry" },
-  { id: "sku-sugar", name: "Sugar", unit: "kg", qty: 0, lowAt: 3, category: "Dry" },
-  { id: "sku-soda", name: "Soda water", unit: "bottle", qty: 0, lowAt: 6, category: "Beverage" },
-  { id: "sku-strawberry", name: "Strawberry puree", unit: "kg", qty: 0, lowAt: 2, category: "Fresh" },
-  { id: "sku-mango", name: "Mango puree", unit: "kg", qty: 0, lowAt: 2, category: "Fresh" },
-  { id: "sku-blueberry", name: "Blueberry puree", unit: "kg", qty: 0, lowAt: 1, category: "Fresh" },
-  { id: "sku-green-tea", name: "Green tea bags", unit: "box", qty: 0, lowAt: 2, category: "Beverage" },
-  { id: "sku-peach-syrup", name: "Peach syrup", unit: "bottle", qty: 0, lowAt: 2, category: "Beverage" },
-  { id: "sku-apple-syrup", name: "Apple syrup", unit: "bottle", qty: 0, lowAt: 2, category: "Beverage" },
-  { id: "sku-ice", name: "Ice", unit: "bag", qty: 0, lowAt: 4, category: "Beverage" },
+  { id: "sku-honey", name: "Honey", unit: "kg", qty: 1.2, lowAt: 1, category: "Dry" },
+  { id: "sku-sugar", name: "Sugar", unit: "kg", qty: 7, lowAt: 3, category: "Dry" },
+  { id: "sku-soda", name: "Soda water", unit: "bottle", qty: 8, lowAt: 6, category: "Beverage" },
+  { id: "sku-strawberry", name: "Strawberry puree", unit: "kg", qty: 2.5, lowAt: 2, category: "Fresh" },
+  { id: "sku-mango", name: "Mango puree", unit: "kg", qty: 0.8, lowAt: 2, category: "Fresh" },
+  { id: "sku-blueberry", name: "Blueberry puree", unit: "kg", qty: 1.5, lowAt: 1, category: "Fresh" },
+  { id: "sku-green-tea", name: "Green tea bags", unit: "box", qty: 3, lowAt: 2, category: "Beverage" },
+  { id: "sku-peach-syrup", name: "Peach syrup", unit: "bottle", qty: 2.5, lowAt: 2, category: "Beverage" },
+  { id: "sku-apple-syrup", name: "Apple syrup", unit: "bottle", qty: 2.5, lowAt: 2, category: "Beverage" },
+  { id: "sku-ice", name: "Ice", unit: "bag", qty: 6, lowAt: 4, category: "Beverage" },
 ];
 
 export const seedExpenseCategories: ExpenseCategory[] = [
@@ -2636,6 +2640,81 @@ export function stockAlertLevel(
   if (row.qty <= row.lowAt * 0.5) return "critical";
   if (row.qty <= row.lowAt) return "low";
   return "ok";
+}
+
+/** Owner-facing status: Out (finished) · Low · OK */
+export function stockStatusLabel(row: StockItem): "out" | "low" | "ok" {
+  if (row.qty <= 0) return "out";
+  if (row.qty <= row.lowAt) return "low";
+  return "ok";
+}
+
+export function stockStatusSortRank(row: StockItem): number {
+  const label = stockStatusLabel(row);
+  if (label === "out") return 0;
+  if (label === "low") return 1;
+  return 2;
+}
+
+/**
+ * Menu dishes that pull from this stock SKU via Cost recipes (preferred)
+ * or legacy menu recipe / stockSkuId fallback.
+ */
+export function menuNamesUsingStockSku(
+  skuId: string,
+  menu: MenuItem[],
+  packs: IngredientPack[],
+  costRecipes: DishCostRecipe[],
+): string[] {
+  const packIds = new Set(
+    packs.filter((p) => p.stockSkuId === skuId).map((p) => p.id),
+  );
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const recipe of costRecipes) {
+    if (!recipe.ingredients.some((ing) => packIds.has(ing.packId))) continue;
+    const item = menu.find((m) => m.id === recipe.menuItemId);
+    if (!item || seen.has(item.id)) continue;
+    seen.add(item.id);
+    names.push(item.name);
+  }
+  for (const item of menu) {
+    if (seen.has(item.id)) continue;
+    const viaRecipe = item.recipe?.some((r) => r.skuId === skuId);
+    const viaSku = item.stockSkuId === skuId;
+    if (!viaRecipe && !viaSku) continue;
+    // Skip when a Cost recipe with ingredients already owns this dish.
+    if (
+      costRecipes.some(
+        (r) => r.menuItemId === item.id && r.ingredients.length > 0,
+      )
+    ) {
+      continue;
+    }
+    seen.add(item.id);
+    names.push(item.name);
+  }
+  return names;
+}
+
+/**
+ * Soft-fill demo stock qty when every known seed SKU is still at 0
+ * (legacy zero-baseline). Never overwrites Owner-edited positive qty.
+ */
+export function withDemoStockLevels(
+  stock: StockItem[],
+  seed: StockItem[] = seedStock,
+): StockItem[] {
+  const seedById = new Map(seed.map((s) => [s.id, s]));
+  const known = stock.filter((row) => seedById.has(row.id));
+  if (!known.length) return stock;
+  if (known.some((row) => row.qty > 0)) return stock;
+  if (!seed.some((s) => s.qty > 0)) return stock;
+  return stock.map((row) => {
+    const fromSeed = seedById.get(row.id);
+    if (!fromSeed) return row;
+    return { ...row, qty: fromSeed.qty };
+  });
 }
 
 export function activeLines(order: DemoOrder): KitchenTicketLine[] {
