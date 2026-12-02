@@ -50,7 +50,6 @@ export default function LoginPage() {
     state,
     ready,
     updateLoginPerson,
-    syncCredentials,
   } = useOps();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -203,11 +202,12 @@ export default function LoginPage() {
   async function submitPasscode() {
     if (!livePendingPerson || busy || navigating.current) return;
 
-    // First Owner login: create + confirm so Milan is never locked out.
+    // First Owner login on this device: create + confirm locally, then mint
+    // via /api/session (seeds cookie from GARDEN_OWNER_PASSCODE — no open claim).
     if (bootstrapOwner) {
       const next = passcode.trim();
       if (!next) {
-        setError("Enter a new Owner passcode");
+        setError("Enter Owner passcode");
         passcodeInputRef.current?.focus();
         return;
       }
@@ -219,17 +219,7 @@ export default function LoginPage() {
       setBusy(true);
       setError("");
       navigating.current = true;
-      // Skip auto-sync — we await bootstrap sync ourselves (avoids a 403 race).
       updateLoginPerson(livePendingPerson.id, { passcode: next }, { sync: false });
-      const synced = await syncCredentials({ bootstrap: true });
-      if (!synced.ok) {
-        navigating.current = false;
-        setBusy(false);
-        setError(
-          synced.error || "Could not save Owner passcode — try again",
-        );
-        return;
-      }
       const person = {
         ...livePendingPerson,
         passcode: next,
@@ -259,20 +249,6 @@ export default function LoginPage() {
     setBusy(true);
     setError("");
     navigating.current = true;
-    // Owner may re-bind server hashes if the credential cookie was cleared.
-    if (isOwnerPerson(person)) {
-      const synced = await syncCredentials({ bootstrap: true });
-      if (!synced.ok && !synced.error.includes("Owner must be signed in")) {
-        // Soft: applySession also retries bootstrap when needCredentials.
-        // Hard-fail only when the server is clearly misconfigured.
-        if (/GARDEN_SESSION_SECRET|not configured/i.test(synced.error)) {
-          navigating.current = false;
-          setBusy(false);
-          setError(synced.error);
-          return;
-        }
-      }
-    }
     setPendingRole(null);
     setPendingPerson(null);
     setPasscode("");
@@ -344,7 +320,7 @@ export default function LoginPage() {
                 </p>
                 <p className="mt-1 text-xs text-[var(--garden-ink)]/55">
                   {bootstrapOwner
-                    ? "First time as Owner — create and confirm a passcode. You can change it later in Manage Staff."
+                    ? "First time on this device — enter and confirm the cafe Owner passcode."
                     : personPasscodeIsSet(livePendingPerson)
                       ? `Enter as ${labels[livePendingPerson.primaryRole]}`
                       : "Owner must set this passcode in Manage Staff first."}
@@ -371,7 +347,7 @@ export default function LoginPage() {
                       if (error) setError("");
                     }}
                     placeholder={
-                      bootstrapOwner ? "New Owner passcode" : "Passcode"
+                      bootstrapOwner ? "Owner passcode" : "Passcode"
                     }
                     className="h-12 w-full rounded-xl border border-[var(--garden-leaf)]/20 bg-[var(--garden-fog)]/60 px-3 text-base text-[var(--garden-deep)] outline-none focus:border-[var(--garden-leaf)]"
                   />

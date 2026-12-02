@@ -37,6 +37,24 @@ export function getSessionSecret(): string | null {
   return null;
 }
 
+/**
+ * Canonical Owner passcode for first claim / new-device bind.
+ * Bound as an app secret on public hosts so strangers cannot invent Owner.
+ */
+export function getOwnerPasscode(): string | null {
+  const fromEnv = process.env.GARDEN_OWNER_PASSCODE?.trim();
+  return fromEnv || null;
+}
+
+/** Constant-time string compare (UTF-8 bytes). */
+export function timingSafeEqualString(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ba = enc.encode(a);
+  const bb = enc.encode(b);
+  if (ba.length !== bb.length) return false;
+  return timingSafeEqualBytes(ba, bb);
+}
+
 function b64urlFromBytes(bytes: ArrayBuffer | Uint8Array): string {
   const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   let s = "";
