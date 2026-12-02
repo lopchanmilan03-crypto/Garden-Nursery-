@@ -1554,6 +1554,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       personPatch: Partial<LoginPerson>,
       opts?: { sync?: boolean },
     ): Promise<SessionActionResult> => {
+      const previous = stateRef.current;
       patch((s) => {
         const loginPeople = s.loginPeople.map((row) => {
           if (row.id !== id) return row;
@@ -1589,9 +1590,20 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       // the signed credential cookie was updated (no Cursor identity needed).
       // Callers that bootstrap / await syncCredentials themselves pass { sync: false }.
       if (opts?.sync === false) return { ok: true };
-      return syncCredentials();
+      const result = await syncCredentials();
+      if (!result.ok) {
+        // Match applySession: do not leave a local passcode that never reached
+        // the credential cookie (a later staff sync would otherwise push it).
+        commitState(previous);
+        try {
+          writeOpsToStorage(previous);
+        } catch {
+          /* ignore */
+        }
+      }
+      return result;
     },
-    [patch, syncCredentials],
+    [commitState, patch, syncCredentials],
   );
 
   const addLoginPerson = useCallback(

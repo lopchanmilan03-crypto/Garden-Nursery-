@@ -42,6 +42,8 @@ export function ManageStaffPanel() {
   ]);
   const [draftPass, setDraftPass] = useState("");
   const [savedFlash, setSavedFlash] = useState("");
+  const [flashTone, setFlashTone] = useState<"ok" | "err">("ok");
+  const [saving, setSaving] = useState(false);
 
   const people = state.loginPeople;
 
@@ -84,44 +86,54 @@ export function ManageStaffPanel() {
   }
 
   async function saveEdit() {
-    if (!editingId) return;
+    if (!editingId || saving) return;
     const person = people.find((p) => p.id === editingId);
     if (!person) return;
 
-    // Owner: passcode only (name / role / areas stay locked).
-    if (isOwnerPerson(person)) {
-      const result = await updateLoginPerson(editingId, {
-        passcode: draftPass.trim(),
-      });
-      if (!result.ok) {
-        setSavedFlash(result.error || "Could not save Owner passcode");
+    setSaving(true);
+    setSavedFlash("");
+    try {
+      // Owner: passcode only (name / role / areas stay locked).
+      if (isOwnerPerson(person)) {
+        const result = await updateLoginPerson(editingId, {
+          passcode: draftPass.trim(),
+        });
+        if (!result.ok) {
+          setFlashTone("err");
+          setSavedFlash(result.error || "Could not save Owner passcode");
+          return;
+        }
+        setFlashTone("ok");
+        setSavedFlash(
+          draftPass.trim() ? "Owner passcode saved" : "Owner passcode cleared",
+        );
+        setEditingId(null);
         return;
       }
-      setSavedFlash(
-        draftPass.trim() ? "Owner passcode saved" : "Owner passcode cleared",
-      );
-      setEditingId(null);
-      return;
-    }
 
-    const name = draftName.trim();
-    if (!name) return;
-    const result = await updateLoginPerson(editingId, {
-      name,
-      primaryRole: draftRole,
-      permissions:
-        draftPerms.length > 0
-          ? draftPerms
-          : defaultPermissionsForRole(draftRole),
-      passcode: draftPass.trim(),
-      active: true,
-    });
-    if (!result.ok) {
-      setSavedFlash(result.error || "Could not save — try again");
-      return;
+      const name = draftName.trim();
+      if (!name) return;
+      const result = await updateLoginPerson(editingId, {
+        name,
+        primaryRole: draftRole,
+        permissions:
+          draftPerms.length > 0
+            ? draftPerms
+            : defaultPermissionsForRole(draftRole),
+        passcode: draftPass.trim(),
+        active: true,
+      });
+      if (!result.ok) {
+        setFlashTone("err");
+        setSavedFlash(result.error || "Could not save — try again");
+        return;
+      }
+      setFlashTone("ok");
+      setSavedFlash("Saved");
+      setEditingId(null);
+    } finally {
+      setSaving(false);
     }
-    setSavedFlash("Saved");
-    setEditingId(null);
   }
 
   function saveAdd() {
@@ -175,7 +187,7 @@ export function ManageStaffPanel() {
         <p
           className={cn(
             "text-center text-[11px]",
-            /could not|try again|required|wrong/i.test(savedFlash)
+            flashTone === "err"
               ? "text-amber-800"
               : "text-[var(--garden-leaf)]",
           )}
@@ -258,6 +270,7 @@ export function ManageStaffPanel() {
                     onPass={setDraftPass}
                     onSave={saveEdit}
                     onCancel={cancelForm}
+                    saving={saving}
                   />
                 ) : (
                   <PersonForm
@@ -275,6 +288,7 @@ export function ManageStaffPanel() {
                     onSave={saveEdit}
                     onCancel={cancelForm}
                     saveLabel="Save person"
+                    saving={saving}
                   />
                 )}
               </li>
@@ -322,11 +336,13 @@ function OwnerPasscodeForm({
   onPass,
   onSave,
   onCancel,
+  saving,
 }: {
   draftPass: string;
   onPass: (v: string) => void;
   onSave: () => void;
   onCancel: () => void;
+  saving?: boolean;
 }) {
   return (
     <div className="space-y-3">
@@ -347,24 +363,27 @@ function OwnerPasscodeForm({
           autoComplete="new-password"
           value={draftPass}
           onChange={(e) => onPass(e.target.value)}
+          disabled={saving}
           placeholder="Set Owner passcode"
-          className="mt-1 h-11 w-full rounded-xl border border-[var(--garden-leaf)]/15 px-3 text-sm font-semibold text-[var(--garden-deep)]"
+          className="mt-1 h-11 w-full rounded-xl border border-[var(--garden-leaf)]/15 px-3 text-sm font-semibold text-[var(--garden-deep)] disabled:opacity-60"
         />
       </label>
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
           onClick={onCancel}
-          className="flex min-h-12 items-center justify-center rounded-xl bg-[var(--garden-fog)] text-sm font-semibold"
+          disabled={saving}
+          className="flex min-h-12 items-center justify-center rounded-xl bg-[var(--garden-fog)] text-sm font-semibold disabled:opacity-60"
         >
           Cancel
         </button>
         <button
           type="button"
           onClick={onSave}
-          className="flex min-h-12 items-center justify-center rounded-xl bg-[var(--garden-deep)] text-sm font-semibold text-white"
+          disabled={saving}
+          className="flex min-h-12 items-center justify-center rounded-xl bg-[var(--garden-deep)] text-sm font-semibold text-white disabled:opacity-60"
         >
-          Save passcode
+          {saving ? "Saving…" : "Save passcode"}
         </button>
       </div>
     </div>
@@ -383,6 +402,7 @@ function PersonForm({
   onSave,
   onCancel,
   saveLabel,
+  saving,
 }: {
   draftName: string;
   draftRole: Exclude<AuthRole, "owner">;
@@ -394,6 +414,7 @@ function PersonForm({
   onPass: (v: string) => void;
   onSave: () => void;
   onCancel: () => void;
+  saving?: boolean;
   saveLabel: string;
 }) {
   return (
@@ -471,20 +492,21 @@ function PersonForm({
         <button
           type="button"
           onClick={onCancel}
-          className="flex min-h-12 items-center justify-center rounded-xl bg-[var(--garden-fog)] text-sm font-semibold"
+          disabled={saving}
+          className="flex min-h-12 items-center justify-center rounded-xl bg-[var(--garden-fog)] text-sm font-semibold disabled:opacity-60"
         >
           Cancel
         </button>
         <button
           type="button"
-          disabled={!draftName.trim()}
+          disabled={!draftName.trim() || saving}
           onClick={onSave}
           className={cn(
             "flex min-h-12 items-center justify-center rounded-xl bg-[var(--garden-deep)] text-sm font-semibold text-white",
-            !draftName.trim() && "opacity-60",
+            (!draftName.trim() || saving) && "opacity-60",
           )}
         >
-          {saveLabel}
+          {saving ? "Saving…" : saveLabel}
         </button>
       </div>
     </div>
