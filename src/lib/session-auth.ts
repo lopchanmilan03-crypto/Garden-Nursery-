@@ -45,9 +45,10 @@ export function getSessionSecret(): string | null {
  * updates the hashed credential cookie — that hash owns later logins on
  * the device; changing the env secret alone does not rewrite an existing cookie.
  *
- * Local/dev: set `GARDEN_OWNER_PASSCODE=12345` in gitignored `.env.local`
- * (see `.env.example`). When unset in non-production, `/api/session` accepts
- * the first submitted Owner passcode as the seed (no forgeable shipped default).
+ * Local/dev: set `GARDEN_OWNER_PASSCODE` in gitignored `.env.local`
+ * (see `.env.example`; choose your own value — never document a real seed in
+ * shipped files). When unset in non-production, `/api/session` accepts the
+ * first submitted Owner passcode as the seed (no forgeable shipped default).
  */
 export function getOwnerPasscode(): string | null {
   const fromEnv = process.env.GARDEN_OWNER_PASSCODE?.trim();
