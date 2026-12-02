@@ -15,19 +15,20 @@ export default function manifest(): MetadataRoute.Manifest {
     categories: ["business", "food", "productivity"],
     icons: [
       {
-        src: "/icons/icon-192.png",
+        // v2 paths bust OS / SW caches of the old flat green placeholder.
+        src: "/icons/v2/icon-192.png",
         sizes: "192x192",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/icons/icon-512.png",
+        src: "/icons/v2/icon-512.png",
         sizes: "512x512",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/icons/maskable-512.png",
+        src: "/icons/v2/maskable-512.png",
         sizes: "512x512",
         type: "image/png",
         purpose: "maskable",
