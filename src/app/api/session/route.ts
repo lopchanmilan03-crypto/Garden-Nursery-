@@ -48,7 +48,7 @@ function ownerSession(): AuthSession {
  *
  * Local/dev without that secret still allows first Owner claim for DX
  * (submitted passcode becomes the seed). Production always requires the secret.
- * Do not ship a hardcoded production fallback (e.g. 12345).
+ * Do not ship or document a hardcoded Owner seed in source or .env.example.
  */
 export async function POST(request: Request) {
   const secret = getSessionSecret();
