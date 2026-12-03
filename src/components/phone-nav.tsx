@@ -14,6 +14,14 @@ export type NavTab = {
   logout?: boolean;
 };
 
+/**
+ * Ops shell width tiers (phone-first):
+ * - phone (<md): max-w-md ~448px
+ * - tablet / iPad (md): max-w-3xl ~768px
+ * - desktop (lg+): max-w-5xl ~1024px
+ */
+export const opsShellWidth = "max-w-md md:max-w-3xl lg:max-w-5xl";
+
 function defaultTabs(
   session: AuthSession | null,
   pathname: string,
@@ -122,7 +130,8 @@ export function PhoneNav({
     >
       <div
         className={cn(
-          "mx-auto grid max-w-md",
+          "mx-auto grid w-full",
+          opsShellWidth,
           tabs.length === 2
             ? "grid-cols-2"
             : tabs.length === 3
@@ -206,7 +215,7 @@ export function PhoneNav({
   );
 }
 
-/** Phone-width shell for the staff app. */
+/** Staff ops shell — phone-first, responsive wider frame on md/lg+. */
 export function PhoneShell({
   children,
   footer,
@@ -219,7 +228,8 @@ export function PhoneShell({
   return (
     <div
       className={cn(
-        "relative mx-auto flex min-h-[100svh] w-full max-w-md flex-col bg-[#f2f5ef] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] shadow-[0_0_0_1px_rgba(15,46,31,0.06)]",
+        "relative mx-auto flex min-h-[100svh] w-full flex-col bg-[#f2f5ef] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] shadow-[0_0_0_1px_rgba(15,46,31,0.06)]",
+        opsShellWidth,
         className,
       )}
     >

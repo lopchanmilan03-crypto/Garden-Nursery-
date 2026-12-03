@@ -8,7 +8,12 @@ import {
   type CustomerReceiptData,
 } from "@/components/customer-receipt";
 import { PaymentQrSettle } from "@/components/payment-qr-panel";
-import { PhoneNav, PhoneShell, type NavTab } from "@/components/phone-nav";
+import {
+  PhoneNav,
+  PhoneShell,
+  opsShellWidth,
+  type NavTab,
+} from "@/components/phone-nav";
 import {
   OPS_TODAY,
   attendanceLabel,
@@ -263,7 +268,12 @@ function EmployeeInner() {
       footer={
         showCartBar ? (
           <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--garden-leaf)]/12 bg-[var(--garden-paper)]/97 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
-            <div className="mx-auto flex max-w-md items-center gap-3 px-4 py-3">
+            <div
+              className={cn(
+                "mx-auto flex w-full items-center gap-3 px-4 py-3",
+                opsShellWidth,
+              )}
+            >
               <div className="min-w-0 flex-1">
                 <p className="text-xs text-[var(--garden-ink)]/50">
                   {itemCount} items · {seatLabel}
