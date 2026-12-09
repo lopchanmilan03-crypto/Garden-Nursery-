@@ -13,7 +13,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  OPS_TODAY,
   SEED_TABLE_IDS,
   authRoleToOpsRole,
   buildDishCostRows,
@@ -541,6 +540,7 @@ function mergeState(
   const loginPeople = mergeLoginPeople(
     parsed.loginPeople,
     parsed.settings?.rolePasscodes,
+    { resurrectMissingSeedRoles: Boolean(opts?.applyDemoStock) },
   );
   // Soft-fill demo qty only when migrating legacy zero-baseline → v18.
   // Never refill on every hydrate (Owner may intentionally empty stock).
@@ -1811,7 +1811,16 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       const items = input.lines.map((l) => `${l.name} ×${l.qty}`);
       const source = input.source ?? "waiter";
 
+      let placed = false;
       patch((s) => {
+        // Block second send on a busy seat — otherwise orderId overwrite orphans the open bill.
+        if (input.table) {
+          const seat = s.tables.find((t) => {
+            const short = t.label.split(" · ")[0];
+            return short === input.table || t.id === input.table;
+          });
+          if (seat && tableIsBusy(seat, s.orders)) return s;
+        }
         const ticket: KitchenTicket = {
           id: ticketId,
           orderId,
@@ -1848,6 +1857,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           if (short !== input.table && t.id !== input.table) return t;
           return { ...t, status: "ordered" as const, orderId };
         });
+        placed = true;
         return {
           ...s,
           kitchenTickets: [ticket, ...s.kitchenTickets],
@@ -1855,7 +1865,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           tables,
         };
       });
-      return orderId;
+      return placed ? orderId : "";
     },
     [patch],
   );
@@ -2307,17 +2317,18 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   const clockIn = useCallback(
     (staffId: string) =>
       patch((s) => {
+        const opsDate = s.dayClose.date;
         const member = s.staff.find((m) => m.id === staffId);
         const time = nowTime();
         const scheduled = scheduledStartFor(member);
         const late = minutesBetween(scheduled, time) > 5;
         const existing = s.attendance.find(
-          (a) => a.staffId === staffId && a.date === OPS_TODAY,
+          (a) => a.staffId === staffId && a.date === opsDate,
         );
         const record: AttendanceRecord = {
           id: existing?.id ?? `att-${staffId}-${Date.now()}`,
           staffId,
-          date: OPS_TODAY,
+          date: opsDate,
           clockIn: time,
           clockOut: undefined,
           scheduledStart: scheduled,
@@ -2340,11 +2351,12 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   const clockOut = useCallback(
     (staffId: string) =>
       patch((s) => {
+        const opsDate = s.dayClose.date;
         const time = nowTime();
         return {
           ...s,
           attendance: s.attendance.map((a) => {
-            if (a.staffId !== staffId || a.date !== OPS_TODAY) return a;
+            if (a.staffId !== staffId || a.date !== opsDate) return a;
             const wasLate = a.status === "late";
             return {
               ...a,

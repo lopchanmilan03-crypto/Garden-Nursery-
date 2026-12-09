@@ -1058,7 +1058,9 @@ export function normalizeLoginPerson(
 export function mergeLoginPeople(
   saved: LoginPerson[] | undefined,
   legacyPasscodes?: Partial<RolePasscodes>,
+  opts?: { resurrectMissingSeedRoles?: boolean },
 ): LoginPerson[] {
+  const resurrectMissingSeedRoles = opts?.resurrectMissingSeedRoles === true;
   const seed = seedLoginPeople.map((p) => ({ ...p, permissions: [...p.permissions] }));
   if (!saved?.length) {
     return seed.map((p) => {
@@ -1094,8 +1096,11 @@ export function mergeLoginPeople(
     if (hit) {
       merged.push(normalizeLoginPerson(hit, s));
       byId.delete(s.id);
-    } else if (!saved.some((p) => p.primaryRole === s.primaryRole && p.id !== "st-owner")) {
-      // Soft-refresh: restore missing seed person for that role if none remain
+    } else if (
+      resurrectMissingSeedRoles &&
+      !saved.some((p) => p.primaryRole === s.primaryRole && p.id !== "st-owner")
+    ) {
+      // Legacy migrate only — do not revive roles Owner deleted on hydrate.
       const pass =
         s.primaryRole === "staff"
           ? legacyPasscodes?.staff
@@ -2640,7 +2645,7 @@ export function profitByProduct(
 ): ProductProfit[] {
   const map = new Map<string, ProductProfit>();
   for (const order of orders) {
-    if (order.status !== "paid" && order.status !== "served") continue;
+    if (order.status !== "paid") continue;
     for (const line of activeLines(order)) {
       const item = menu.find((m) => m.id === line.menuItemId);
       const price = item?.price ?? 0;
@@ -2820,7 +2825,7 @@ export function estimateMonthlyDishVolume(opts: {
 
   let unitsFromOrders = 0;
   for (const o of opts.orders) {
-    if (o.status !== "paid" && o.status !== "served") continue;
+    if (o.status !== "paid") continue;
     for (const l of activeLines(o)) unitsFromOrders += l.qty;
   }
 
@@ -3278,13 +3283,14 @@ export function rollCostTargetsToDate(
   };
 }
 
-/** Drop settled tickets so the next open day does not double-count sales. */
+/**
+ * Drop settled tickets so the next open day does not double-count sales.
+ * Keep unpaid `served` — Cashier still needs those bills after midnight.
+ * (Sales helpers only count `paid`, so carried served won't inflate the new day.)
+ */
 export function pruneSettledOrders(orders: DemoOrder[]): DemoOrder[] {
   return orders.filter(
-    (o) =>
-      o.status !== "paid" &&
-      o.status !== "served" &&
-      o.status !== "cancelled",
+    (o) => o.status !== "paid" && o.status !== "cancelled",
   );
 }
 
@@ -3427,12 +3433,17 @@ export function stockUsageForLines(
   costRecipes: DishCostRecipe[] = [],
 ): Map<string, number> {
   const usage = new Map<string, number>();
+  const recipeByDish = new Map(
+    costRecipes.map((r) => [r.menuItemId, r] as const),
+  );
+  const packById = new Map(packs.map((p) => [p.id, p] as const));
+  const menuById = new Map(menu.map((m) => [m.id, m] as const));
   for (const line of lines) {
     if (line.voided) continue;
-    const costRecipe = costRecipes.find((r) => r.menuItemId === line.menuItemId);
+    const costRecipe = recipeByDish.get(line.menuItemId);
     if (costRecipe?.ingredients.length) {
       for (const ing of costRecipe.ingredients) {
-        const pack = packs.find((p) => p.id === ing.packId);
+        const pack = packById.get(ing.packId);
         if (!pack?.stockSkuId || !(pack.yieldQty > 0)) continue;
         const stockQty =
           (ing.unitsPerDish / pack.yieldQty) * line.qty;
@@ -3445,7 +3456,7 @@ export function stockUsageForLines(
       // Cost recipe owns the dish — do not mix with menu recipe fallback.
       continue;
     }
-    const item = menu.find((m) => m.id === line.menuItemId);
+    const item = menuById.get(line.menuItemId);
     const recipe = item?.recipe?.length
       ? item.recipe
       : item?.stockSkuId
@@ -3520,9 +3531,10 @@ export function withPackStockLinks(
   });
 }
 
+/** Till sales — paid only. Served-but-unpaid stays on Cashier, not Dash cash. */
 export function todaySale(orders: DemoOrder[], menu: MenuItem[] = seedMenuItems, settings: OpsSettings = { vatEnabled: false, vatPercent: 13 }) {
   return orders
-    .filter((o) => o.status === "paid" || o.status === "served")
+    .filter((o) => o.status === "paid")
     .reduce((s, o) => s + orderPayableTotal(o, menu, settings), 0);
 }
 
@@ -3544,7 +3556,7 @@ export function paySplit(
 ) {
   const split = { cash: 0, esewa: 0, khalti: 0 };
   for (const o of orders) {
-    if (o.status !== "paid" && o.status !== "served") continue;
+    if (o.status !== "paid") continue;
     if (o.splits?.length) {
       for (const part of o.splits) {
         if (!part.paid) continue;

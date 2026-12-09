@@ -16,7 +16,6 @@ import {
 } from "@/components/payment-qr-panel";
 import { SoftNumberInput } from "@/components/soft-number-input";
 import {
-  OPS_TODAY,
   attendanceLabel,
   kathmanduDate,
   kathmanduTime,
@@ -127,9 +126,10 @@ function AdminInner() {
     [state.orders],
   );
 
+  const opsDate = state.dayClose.date;
   const todayAttendance = useMemo(
-    () => state.attendance.filter((a) => a.date === OPS_TODAY),
-    [state.attendance],
+    () => state.attendance.filter((a) => a.date === opsDate),
+    [state.attendance, opsDate],
   );
 
   const weekChartPoints = useMemo(
@@ -201,7 +201,7 @@ function AdminInner() {
       label: expForm.label.trim(),
       amount,
       vendorId: expForm.vendorId || undefined,
-      date: OPS_TODAY,
+      date: state.dayClose.date,
       paid: false,
     });
     setExpForm({
@@ -223,7 +223,7 @@ function AdminInner() {
                 Owner
               </p>
               <p className="text-xs text-[var(--garden-ink)]/50">
-                {state.session?.displayName} · {OPS_TODAY}
+                {state.session?.displayName} · {opsDate}
               </p>
             </div>
           </div>
