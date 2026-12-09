@@ -12,7 +12,7 @@ export function PwaRegister() {
       navigator.serviceWorker
         .register("/sw.js", { updateViaCache: "none" })
         .then((reg) => {
-          // Pick up garden-ops-v15 shell cache without waiting for a revisit.
+          // Pick up garden-ops-v17 shell cache without waiting for a revisit.
           void reg.update();
         })
         .catch(() => {

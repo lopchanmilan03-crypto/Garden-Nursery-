@@ -13,7 +13,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  OPS_TODAY,
   SEED_TABLE_IDS,
   authRoleToOpsRole,
   buildDishCostRows,
@@ -66,7 +65,9 @@ import {
   overheadLineAmount,
   normalizePayMethod,
   SEED_ESEWA_QR,
+  pruneBumpedKitchenTickets,
   pruneSettledOrders,
+  releaseTablesForOrders,
   removeClosedDayFromCostTargets,
   rollCostTargetsToDate,
   syncOverheadExpenses,
@@ -539,6 +540,7 @@ function mergeState(
   const loginPeople = mergeLoginPeople(
     parsed.loginPeople,
     parsed.settings?.rolePasscodes,
+    { resurrectMissingSeedRoles: Boolean(opts?.applyDemoStock) },
   );
   // Soft-fill demo qty only when migrating legacy zero-baseline → v18.
   // Never refill on every hydrate (Owner may intentionally empty stock).
@@ -901,12 +903,20 @@ export function OpsProvider({ children }: { children: ReactNode }) {
             record.sales,
           ),
         };
-        next = {
-          ...withClose,
-          orders: pruneSettledOrders(withClose.orders),
-          costTargets: rollCostTargetsToDate(withClose.costTargets, today),
-          dayClose: freshDayClose(today),
-        };
+        {
+          const orders = pruneSettledOrders(withClose.orders);
+          next = {
+            ...withClose,
+            orders,
+            tables: releaseTablesForOrders(withClose.tables, orders),
+            kitchenTickets: pruneBumpedKitchenTickets(
+              withClose.kitchenTickets,
+              orders,
+            ),
+            costTargets: rollCostTargetsToDate(withClose.costTargets, today),
+            dayClose: freshDayClose(today),
+          };
+        }
       } else if (next.dayClose.date < today && next.dayClose.closed) {
         // Already closed earlier — fold if month actual lags dayHistory, then roll.
         const existing = next.dayHistory.find(
@@ -929,12 +939,20 @@ export function OpsProvider({ children }: { children: ReactNode }) {
             );
           }
         }
-        next = {
-          ...next,
-          orders: pruneSettledOrders(next.orders),
-          costTargets: rollCostTargetsToDate(costTargets, today),
-          dayClose: freshDayClose(today),
-        };
+        {
+          const orders = pruneSettledOrders(next.orders);
+          next = {
+            ...next,
+            orders,
+            tables: releaseTablesForOrders(next.tables, orders),
+            kitchenTickets: pruneBumpedKitchenTickets(
+              next.kitchenTickets,
+              orders,
+            ),
+            costTargets: rollCostTargetsToDate(costTargets, today),
+            dayClose: freshDayClose(today),
+          };
+        }
       }
 
       // Same day past closing hour → close (midnight = hour 0 next day handled above)
@@ -991,16 +1009,22 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(id);
   }, [ready]);
 
-  // Eager stateRef update so SoftNumberInput capture → pagehide bubble
-  // flush (microtask) sees the latest overhead; setState stays functional
-  // via commit of the same next snapshot.
-  const patch = useCallback(
-    (fn: (prev: OpsState) => OpsState) => {
-      const next = fn(stateRef.current);
-      commitState(next);
-    },
-    [commitState],
-  );
+  /**
+   * Eager stateRef so SoftNumberInput capture → pagehide flush sees latest.
+   * Functional setState replays when auto-close / overhead sync landed first,
+   * so absolute snapshots cannot clobber concurrent ops updates.
+   */
+  const patch = useCallback((fn: (prev: OpsState) => OpsState) => {
+    const base = stateRef.current;
+    const next = fn(base);
+    stateRef.current = next;
+    setState((prev) => {
+      if (prev === base) return next;
+      const replayed = fn(prev);
+      stateRef.current = replayed;
+      return replayed;
+    });
+  }, []);
 
   const syncCredentials = useCallback(
     async (opts?: { bootstrap?: boolean }): Promise<SessionActionResult> => {
@@ -1371,25 +1395,41 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         const nextPacks = [...s.ingredientPacks];
         let recipeIngredients: DishIngredientUse[] = [];
         let recipeNote: string | undefined;
+        let nextStock = s.stock;
         if (costingOpts?.createPack !== false && costingOpts?.packCost != null) {
           const costing = createCostingForNewDish(item);
           if (costingOpts.packCost != null) {
             costing.pack.packCost = costingOpts.packCost;
           }
           if (costingOpts.yieldQty != null) {
-            costing.pack.yieldQty = costingOpts.yieldQty;
+            const y = costingOpts.yieldQty;
+            costing.pack.yieldQty = y;
+            costing.stockItem = {
+              ...costing.stockItem,
+              qty: y * 2,
+              lowAt: y,
+            };
           }
           if (costingOpts.yieldLabel) {
             costing.pack.yieldLabel = costingOpts.yieldLabel;
+            costing.stockItem = {
+              ...costing.stockItem,
+              unit: costingOpts.yieldLabel,
+            };
           }
           nextPacks.push(costing.pack);
           recipeIngredients = costing.recipe.ingredients;
           recipeNote = costing.recipe.note;
+          // Attach Stock SKU so Kitchen deduct actually moves qty (GR-72).
+          if (!s.stock.some((row) => row.id === costing.stockItem.id)) {
+            nextStock = [...s.stock, costing.stockItem];
+          }
         }
         return {
           ...s,
           menuItems: [...s.menuItems, { recipe: [], ...item }],
           ingredientPacks: nextPacks,
+          stock: nextStock,
           dishCostRecipes: [
             ...s.dishCostRecipes,
             {
@@ -1507,6 +1547,13 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         input.seats != null && Number.isFinite(input.seats) && input.seats > 0
           ? Math.floor(input.seats)
           : 4;
+      const slug =
+        short
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "") || "table";
+      // Stamp outside patch so replay stays pure under concurrent updaters.
+      const id = `t-${slug}-${Date.now().toString(36)}`;
       let createdId: string | null = null;
       patch((s) => {
         const taken = s.tables.some((t) => {
@@ -1517,12 +1564,6 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           );
         });
         if (taken) return s;
-        const slug =
-          short
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-|-$/g, "") || "table";
-        const id = `t-${slug}-${Date.now().toString(36)}`;
         const row: TableSeat = {
           id,
           label,
@@ -1783,7 +1824,16 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       const items = input.lines.map((l) => `${l.name} ×${l.qty}`);
       const source = input.source ?? "waiter";
 
+      let placed = false;
       patch((s) => {
+        // Block second send on a busy seat — otherwise orderId overwrite orphans the open bill.
+        if (input.table) {
+          const seat = s.tables.find((t) => {
+            const short = t.label.split(" · ")[0];
+            return short === input.table || t.id === input.table;
+          });
+          if (seat && tableIsBusy(seat, s.orders)) return s;
+        }
         const ticket: KitchenTicket = {
           id: ticketId,
           orderId,
@@ -1820,6 +1870,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           if (short !== input.table && t.id !== input.table) return t;
           return { ...t, status: "ordered" as const, orderId };
         });
+        placed = true;
         return {
           ...s,
           kitchenTickets: [ticket, ...s.kitchenTickets],
@@ -1827,7 +1878,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           tables,
         };
       });
-      return orderId;
+      return placed ? orderId : "";
     },
     [patch],
   );
@@ -1863,10 +1914,13 @@ export function OpsProvider({ children }: { children: ReactNode }) {
             ? ticket.lines
             : (linkedOrder?.lines ?? [])
         ).filter((l) => !l.voided);
+        // Require a linked order — otherwise stockDeducted never sticks and
+        // Start → Ready → Served would deduct three times.
         const shouldDeduct =
           consuming &&
+          !!linkedOrder &&
           lines.length > 0 &&
-          !(linkedOrder?.stockDeducted);
+          !linkedOrder.stockDeducted;
         const stock = shouldDeduct
           ? deductStockForLines(
               s.stock,
@@ -1910,9 +1964,23 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     (orderId: string, method: PayMethod, tip = 0) =>
       patch((s) => {
         const target = s.orders.find((o) => o.id === orderId);
-        if (!target || target.status === "cancelled") return s;
+        if (
+          !target ||
+          target.status === "cancelled" ||
+          target.status === "paid"
+        ) {
+          return s;
+        }
         const withTip = { ...target, tip };
-        const amount = orderPayableTotal(withTip, s.menuItems, s.settings);
+        const payable = orderPayableTotal(withTip, s.menuItems, s.settings);
+        // Split parts already taken — only book the remainder (no double-count).
+        const alreadyCollected = (target.splits ?? [])
+          .filter((sp) => sp.paid)
+          .reduce((sum, sp) => sum + sp.amount, 0);
+        const amount = Math.max(
+          0,
+          +(payable - alreadyCollected).toFixed(2),
+        );
         const orders = s.orders.map((o) =>
           o.id === orderId
             ? {
@@ -1921,13 +1989,19 @@ export function OpsProvider({ children }: { children: ReactNode }) {
                 payMethod: method,
                 tip,
                 total: orderSubtotal(o, s.menuItems),
+                splits: o.splits?.map((sp) =>
+                  sp.paid ? sp : { ...sp, paid: true, payMethod: method },
+                ),
               }
             : o,
         );
-        const dayClose = {
-          ...s.dayClose,
-          [method]: s.dayClose[method] + amount,
-        };
+        const dayClose =
+          amount > 0
+            ? {
+                ...s.dayClose,
+                [method]: s.dayClose[method] + amount,
+              }
+            : s.dayClose;
         const tables = s.tables.map((t) =>
           t.orderId === orderId
             ? { ...t, status: "open" as const, orderId: undefined }
@@ -2216,21 +2290,28 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     (orderId: string, splitId: string, method: PayMethod) =>
       patch((s) => {
         const order = s.orders.find((o) => o.id === orderId);
-        if (!order?.splits) return s;
+        if (!order?.splits || order.status === "paid") return s;
+        const part = order.splits.find((sp) => sp.id === splitId);
+        if (!part || part.paid) return s;
         const splits = order.splits.map((sp) =>
           sp.id === splitId ? { ...sp, paid: true, payMethod: method } : sp,
         );
         const allPaid = splits.every((sp) => sp.paid);
-        const part = splits.find((sp) => sp.id === splitId);
-        const dayClose = part
-          ? {
-              ...s.dayClose,
-              [method]: s.dayClose[method] + part.amount,
-            }
-          : s.dayClose;
+        const dayClose = {
+          ...s.dayClose,
+          [method]: s.dayClose[method] + part.amount,
+        };
+        const tables = allPaid
+          ? s.tables.map((t) =>
+              t.orderId === orderId
+                ? { ...t, status: "open" as const, orderId: undefined }
+                : t,
+            )
+          : s.tables;
         return {
           ...s,
           dayClose,
+          tables,
           orders: s.orders.map((o) =>
             o.id === orderId
               ? {
@@ -2249,17 +2330,18 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   const clockIn = useCallback(
     (staffId: string) =>
       patch((s) => {
+        const opsDate = s.dayClose.date;
         const member = s.staff.find((m) => m.id === staffId);
         const time = nowTime();
         const scheduled = scheduledStartFor(member);
         const late = minutesBetween(scheduled, time) > 5;
         const existing = s.attendance.find(
-          (a) => a.staffId === staffId && a.date === OPS_TODAY,
+          (a) => a.staffId === staffId && a.date === opsDate,
         );
         const record: AttendanceRecord = {
           id: existing?.id ?? `att-${staffId}-${Date.now()}`,
           staffId,
-          date: OPS_TODAY,
+          date: opsDate,
           clockIn: time,
           clockOut: undefined,
           scheduledStart: scheduled,
@@ -2282,11 +2364,12 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   const clockOut = useCallback(
     (staffId: string) =>
       patch((s) => {
+        const opsDate = s.dayClose.date;
         const time = nowTime();
         return {
           ...s,
           attendance: s.attendance.map((a) => {
-            if (a.staffId !== staffId || a.date !== OPS_TODAY) return a;
+            if (a.staffId !== staffId || a.date !== opsDate) return a;
             const wasLate = a.status === "late";
             return {
               ...a,
@@ -2402,10 +2485,11 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       unpaidExpenses: state.expenses
         .filter((e) => !e.paid)
         .reduce((sum, e) => sum + e.amount, 0),
+      // Vendor-linked unpaid expenses already bump vendor.dues — count once.
       payablesTotal:
         state.vendors.reduce((sum, v) => sum + v.dues, 0) +
         state.expenses
-          .filter((e) => !e.paid && !e.vendorId)
+          .filter((e) => !e.paid && !e.vendorId && !isOverheadExpenseId(e.id))
           .reduce((sum, e) => sum + e.amount, 0),
       takeawayOpen: state.kitchenTickets.filter(
         (t) => t.type === "takeaway" && t.status !== "bumped",

@@ -15,7 +15,6 @@ import {
   type NavTab,
 } from "@/components/phone-nav";
 import {
-  OPS_TODAY,
   attendanceLabel,
   kathmanduDate,
   kathmanduTime,
@@ -23,6 +22,7 @@ import {
   orderBillBreakdown,
   payMethodLabel,
   stockAlertLevel,
+  tableIsBusy,
   type PayMethod,
 } from "@/lib/demo-data";
 import { useOps } from "@/lib/ops-store";
@@ -71,10 +71,11 @@ function EmployeeInner() {
   const [tableAddError, setTableAddError] = useState("");
 
   const staffId = state.session?.staffId ?? "st-sita";
+  const opsDate = state.dayClose.date;
   /** Owner (and Cashier on /cashier) settle — Staff takes orders only. */
   const canCollectPay = state.session?.role === "owner";
   const myAttendance = state.attendance.find(
-    (a) => a.staffId === staffId && a.date === OPS_TODAY,
+    (a) => a.staffId === staffId && a.date === opsDate,
   );
 
   const lines = useMemo(
@@ -129,7 +130,7 @@ function EmployeeInner() {
 
   const onShift = state.attendance.filter(
     (a) =>
-      a.date === OPS_TODAY &&
+      a.date === opsDate &&
       a.clockIn &&
       !a.clockOut &&
       (a.status === "working" || a.status === "late"),
@@ -166,11 +167,15 @@ function EmployeeInner() {
 
   function sendOrder() {
     if (!lines.length) return;
-    const tableCode =
+    const seat =
       tableId === "walk-in"
         ? null
-        : (state.tables.find((t) => t.id === tableId)?.label.split(" · ")[0] ??
-          null);
+        : state.tables.find((t) => t.id === tableId) ?? null;
+    if (seat && tableIsBusy(seat, state.orders)) {
+      setFixNote("Table already has an open order — settle or void first");
+      return;
+    }
+    const tableCode = seat ? seat.label.split(" · ")[0] : null;
     const id = placeWaiterOrder({
       table: tableCode,
       type: "dine-in",
@@ -184,6 +189,10 @@ function EmployeeInner() {
       source: "waiter",
       waiter: state.session?.displayName,
     });
+    if (!id) {
+      setFixNote("Could not send — table may already be busy");
+      return;
+    }
     const draft = {
       id,
       table: tableCode,
@@ -204,6 +213,7 @@ function EmployeeInner() {
     setCart({});
     setStep("done");
     setPaid(false);
+    setFixNote("");
   }
 
   function resetOrder() {

@@ -105,7 +105,10 @@ export function SoftNumberInput({
         const v = e.target.value;
         if (v === "" || v === "-" || /^-?\d*\.?\d*$/.test(v)) {
           setText(v);
-          if (v !== "" && v !== "-" && v !== "." && v !== "-.") {
+          if (v === "" || v === "-" || v === "." || v === "-.") {
+            // So pagehide/unmount flush commits 0, not the previous digit.
+            scheduleCommit(0);
+          } else {
             const n = Number(v);
             if (Number.isFinite(n)) scheduleCommit(n);
           }

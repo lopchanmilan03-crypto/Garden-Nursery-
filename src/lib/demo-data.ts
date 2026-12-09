@@ -1058,7 +1058,9 @@ export function normalizeLoginPerson(
 export function mergeLoginPeople(
   saved: LoginPerson[] | undefined,
   legacyPasscodes?: Partial<RolePasscodes>,
+  opts?: { resurrectMissingSeedRoles?: boolean },
 ): LoginPerson[] {
+  const resurrectMissingSeedRoles = opts?.resurrectMissingSeedRoles === true;
   const seed = seedLoginPeople.map((p) => ({ ...p, permissions: [...p.permissions] }));
   if (!saved?.length) {
     return seed.map((p) => {
@@ -1094,8 +1096,11 @@ export function mergeLoginPeople(
     if (hit) {
       merged.push(normalizeLoginPerson(hit, s));
       byId.delete(s.id);
-    } else if (!saved.some((p) => p.primaryRole === s.primaryRole && p.id !== "st-owner")) {
-      // Soft-refresh: restore missing seed person for that role if none remain
+    } else if (
+      resurrectMissingSeedRoles &&
+      !saved.some((p) => p.primaryRole === s.primaryRole && p.id !== "st-owner")
+    ) {
+      // Legacy migrate only — do not revive roles Owner deleted on hydrate.
       const pass =
         s.primaryRole === "staff"
           ? legacyPasscodes?.staff
@@ -2439,26 +2444,43 @@ export function defaultPackCost(sellPrice: number) {
 }
 
 /** Default pack + recipe when Owner adds a food item. */
+/**
+ * Seed Cost pack + linked Stock SKU for a newly added dish.
+ * Without stockSkuId, Kitchen Start silently deducts nothing — easy to miss.
+ */
 export function createCostingForNewDish(item: MenuItem): {
   pack: IngredientPack;
   recipe: DishCostRecipe;
+  stockItem: StockItem;
 } {
   const packId = `pack-${item.id}-main`;
+  const stockSkuId = `sku-${item.id}`;
   const packCost = item.cost ?? defaultPackCost(item.price);
+  const yieldQty = 10;
   return {
     pack: {
       id: packId,
       name: `${item.name} pack`,
       packCost,
       packLabel: "pack",
-      yieldQty: 10,
+      yieldQty,
       yieldLabel: "portion",
       ownedByMenuItemId: item.id,
+      stockSkuId,
     },
     recipe: {
       menuItemId: item.id,
       ingredients: [{ packId, unitsPerDish: 1 }],
       note: "Edit pack cost & yield for market prices",
+    },
+    stockItem: {
+      id: stockSkuId,
+      name: item.name,
+      unit: "portion",
+      // Two packs worth so Owner sees OK until kitchen starts burning through.
+      qty: yieldQty * 2,
+      lowAt: yieldQty,
+      category: "Menu",
     },
   };
 }
@@ -2623,7 +2645,7 @@ export function profitByProduct(
 ): ProductProfit[] {
   const map = new Map<string, ProductProfit>();
   for (const order of orders) {
-    if (order.status !== "paid" && order.status !== "served") continue;
+    if (order.status !== "paid") continue;
     for (const line of activeLines(order)) {
       const item = menu.find((m) => m.id === line.menuItemId);
       const price = item?.price ?? 0;
@@ -2803,7 +2825,7 @@ export function estimateMonthlyDishVolume(opts: {
 
   let unitsFromOrders = 0;
   for (const o of opts.orders) {
-    if (o.status !== "paid" && o.status !== "served") continue;
+    if (o.status !== "paid") continue;
     for (const l of activeLines(o)) unitsFromOrders += l.qty;
   }
 
@@ -3261,14 +3283,51 @@ export function rollCostTargetsToDate(
   };
 }
 
-/** Drop settled tickets so the next open day does not double-count sales. */
+/**
+ * Drop settled tickets so the next open day does not double-count sales.
+ * Keep unpaid `served` — Cashier still needs those bills after midnight.
+ * (Sales helpers only count `paid`, so carried served won't inflate the new day.)
+ */
 export function pruneSettledOrders(orders: DemoOrder[]): DemoOrder[] {
   return orders.filter(
-    (o) =>
-      o.status !== "paid" &&
-      o.status !== "served" &&
-      o.status !== "cancelled",
+    (o) => o.status !== "paid" && o.status !== "cancelled",
   );
+}
+
+/**
+ * After day-roll prunes paid/served/cancelled orders, clear seat links so
+ * tables are not stuck on ghost orderIds (Owner cannot remove / Staff cannot seat).
+ */
+export function releaseTablesForOrders(
+  tables: TableSeat[],
+  orders: DemoOrder[],
+): TableSeat[] {
+  const live = new Set(orders.map((o) => o.id));
+  let changed = false;
+  const next = tables.map((t) => {
+    if (!t.orderId || live.has(t.orderId)) return t;
+    changed = true;
+    return { ...t, status: "open" as const, orderId: undefined };
+  });
+  return changed ? next : tables;
+}
+
+/**
+ * Drop finished / orphan kitchen cards so the next-day board stays lean.
+ * - bumped tickets always go
+ * - tickets whose order was pruned (paid/cancelled) go even if never bumped
+ */
+export function pruneBumpedKitchenTickets(
+  tickets: KitchenTicket[],
+  orders?: DemoOrder[],
+): KitchenTicket[] {
+  const liveOrderIds = orders ? new Set(orders.map((o) => o.id)) : null;
+  const kept = tickets.filter((t) => {
+    if (t.status === "bumped") return false;
+    if (liveOrderIds && t.orderId && !liveOrderIds.has(t.orderId)) return false;
+    return true;
+  });
+  return kept.length === tickets.length ? tickets : kept;
 }
 
 /** Year summary for Owner Cost UI (best month + 12 bars). */
@@ -3384,12 +3443,17 @@ export function stockUsageForLines(
   costRecipes: DishCostRecipe[] = [],
 ): Map<string, number> {
   const usage = new Map<string, number>();
+  const recipeByDish = new Map(
+    costRecipes.map((r) => [r.menuItemId, r] as const),
+  );
+  const packById = new Map(packs.map((p) => [p.id, p] as const));
+  const menuById = new Map(menu.map((m) => [m.id, m] as const));
   for (const line of lines) {
     if (line.voided) continue;
-    const costRecipe = costRecipes.find((r) => r.menuItemId === line.menuItemId);
+    const costRecipe = recipeByDish.get(line.menuItemId);
     if (costRecipe?.ingredients.length) {
       for (const ing of costRecipe.ingredients) {
-        const pack = packs.find((p) => p.id === ing.packId);
+        const pack = packById.get(ing.packId);
         if (!pack?.stockSkuId || !(pack.yieldQty > 0)) continue;
         const stockQty =
           (ing.unitsPerDish / pack.yieldQty) * line.qty;
@@ -3402,7 +3466,7 @@ export function stockUsageForLines(
       // Cost recipe owns the dish — do not mix with menu recipe fallback.
       continue;
     }
-    const item = menu.find((m) => m.id === line.menuItemId);
+    const item = menuById.get(line.menuItemId);
     const recipe = item?.recipe?.length
       ? item.recipe
       : item?.stockSkuId
@@ -3477,9 +3541,10 @@ export function withPackStockLinks(
   });
 }
 
+/** Till sales — paid only. Served-but-unpaid stays on Cashier, not Dash cash. */
 export function todaySale(orders: DemoOrder[], menu: MenuItem[] = seedMenuItems, settings: OpsSettings = { vatEnabled: false, vatPercent: 13 }) {
   return orders
-    .filter((o) => o.status === "paid" || o.status === "served")
+    .filter((o) => o.status === "paid")
     .reduce((s, o) => s + orderPayableTotal(o, menu, settings), 0);
 }
 
@@ -3501,7 +3566,7 @@ export function paySplit(
 ) {
   const split = { cash: 0, esewa: 0, khalti: 0 };
   for (const o of orders) {
-    if (o.status !== "paid" && o.status !== "served") continue;
+    if (o.status !== "paid") continue;
     if (o.splits?.length) {
       for (const part of o.splits) {
         if (!part.paid) continue;

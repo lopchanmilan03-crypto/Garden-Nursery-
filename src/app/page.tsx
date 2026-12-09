@@ -289,20 +289,54 @@ export default function LoginPage() {
     }
     const person = livePendingPerson;
     const code = passcode.trim();
-    setBusy(true);
-    setError("");
-    navigating.current = true;
+    // Owner: optimistic local write so post-login credential sync hashes the
+    // typed code — roll back on mint failure (same as bootstrap path above).
     if (isOwnerPerson(person)) {
+      const previousPass = person.passcode;
+      setBusy(true);
+      setError("");
+      navigating.current = true;
       void updateLoginPerson(person.id, { passcode: code }, { sync: false });
+      setPendingRole(null);
+      setPendingPerson(null);
+      setPasscode("");
+      setConfirmPasscode("");
+      historyReturn.current = false;
+      try {
+        const result = await enterAsPerson(person.id, code);
+        if (!result.ok) {
+          void updateLoginPerson(
+            person.id,
+            { passcode: previousPass },
+            { sync: false },
+          );
+          navigating.current = false;
+          setBusy(false);
+          setError(
+            /wrong passcode/i.test(result.error)
+              ? "Wrong Owner passcode — first bind must match the cafe Owner seed code"
+              : result.error || "Could not start session — try again",
+          );
+          return;
+        }
+        window.location.replace(ROLE_HOME.owner);
+      } catch {
+        void updateLoginPerson(
+          person.id,
+          { passcode: previousPass },
+          { sync: false },
+        );
+        navigating.current = false;
+        setBusy(false);
+        setError("Could not start session — try again");
+      }
+      return;
     }
     setPendingRole(null);
     setPendingPerson(null);
     setPasscode("");
     setConfirmPasscode("");
-    await completeLoginPerson(
-      isOwnerPerson(person) ? { ...person, passcode: code } : person,
-      code,
-    );
+    await completeLoginPerson(person, code);
   }
 
   function cancelPasscode() {
