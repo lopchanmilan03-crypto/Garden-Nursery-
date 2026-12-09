@@ -3312,12 +3312,22 @@ export function releaseTablesForOrders(
   return changed ? next : tables;
 }
 
-/** Drop finished kitchen cards so localStorage / board state stays lean. */
+/**
+ * Drop finished / orphan kitchen cards so the next-day board stays lean.
+ * - bumped tickets always go
+ * - tickets whose order was pruned (paid/cancelled) go even if never bumped
+ */
 export function pruneBumpedKitchenTickets(
   tickets: KitchenTicket[],
+  orders?: DemoOrder[],
 ): KitchenTicket[] {
-  const live = tickets.filter((t) => t.status !== "bumped");
-  return live.length === tickets.length ? tickets : live;
+  const liveOrderIds = orders ? new Set(orders.map((o) => o.id)) : null;
+  const kept = tickets.filter((t) => {
+    if (t.status === "bumped") return false;
+    if (liveOrderIds && t.orderId && !liveOrderIds.has(t.orderId)) return false;
+    return true;
+  });
+  return kept.length === tickets.length ? tickets : kept;
 }
 
 /** Year summary for Owner Cost UI (best month + 12 bars). */

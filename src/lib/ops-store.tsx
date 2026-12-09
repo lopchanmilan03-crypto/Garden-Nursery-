@@ -909,7 +909,10 @@ export function OpsProvider({ children }: { children: ReactNode }) {
             ...withClose,
             orders,
             tables: releaseTablesForOrders(withClose.tables, orders),
-            kitchenTickets: pruneBumpedKitchenTickets(withClose.kitchenTickets),
+            kitchenTickets: pruneBumpedKitchenTickets(
+              withClose.kitchenTickets,
+              orders,
+            ),
             costTargets: rollCostTargetsToDate(withClose.costTargets, today),
             dayClose: freshDayClose(today),
           };
@@ -942,7 +945,10 @@ export function OpsProvider({ children }: { children: ReactNode }) {
             ...next,
             orders,
             tables: releaseTablesForOrders(next.tables, orders),
-            kitchenTickets: pruneBumpedKitchenTickets(next.kitchenTickets),
+            kitchenTickets: pruneBumpedKitchenTickets(
+              next.kitchenTickets,
+              orders,
+            ),
             costTargets: rollCostTargetsToDate(costTargets, today),
             dayClose: freshDayClose(today),
           };
@@ -1396,7 +1402,13 @@ export function OpsProvider({ children }: { children: ReactNode }) {
             costing.pack.packCost = costingOpts.packCost;
           }
           if (costingOpts.yieldQty != null) {
-            costing.pack.yieldQty = costingOpts.yieldQty;
+            const y = costingOpts.yieldQty;
+            costing.pack.yieldQty = y;
+            costing.stockItem = {
+              ...costing.stockItem,
+              qty: y * 2,
+              lowAt: y,
+            };
           }
           if (costingOpts.yieldLabel) {
             costing.pack.yieldLabel = costingOpts.yieldLabel;
@@ -1535,6 +1547,13 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         input.seats != null && Number.isFinite(input.seats) && input.seats > 0
           ? Math.floor(input.seats)
           : 4;
+      const slug =
+        short
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "") || "table";
+      // Stamp outside patch so replay stays pure under concurrent updaters.
+      const id = `t-${slug}-${Date.now().toString(36)}`;
       let createdId: string | null = null;
       patch((s) => {
         const taken = s.tables.some((t) => {
@@ -1545,12 +1564,6 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           );
         });
         if (taken) return s;
-        const slug =
-          short
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-|-$/g, "") || "table";
-        const id = `t-${slug}-${Date.now().toString(36)}`;
         const row: TableSeat = {
           id,
           label,
