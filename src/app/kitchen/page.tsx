@@ -23,12 +23,22 @@ export default function KitchenPage() {
 }
 
 function KitchenInner() {
-  const { state, bumpKitchenTicket, metrics, ready } = useOps();
+  const { state, bumpKitchenTicket, ready } = useOps();
   const [tab, setTab] = useState<"board" | "stock">("board");
 
   const active = useMemo(
     () => state.kitchenTickets.filter((t) => t.status !== "bumped"),
     [state.kitchenTickets],
+  );
+
+  // Local stock chips — avoid pulling the full Owner metrics bundle.
+  const lowStock = useMemo(
+    () => state.stock.filter((s) => stockAlertLevel(s) !== "ok"),
+    [state.stock],
+  );
+  const criticalStock = useMemo(
+    () => state.stock.filter((s) => stockAlertLevel(s) === "critical"),
+    [state.stock],
   );
 
   const navTabs: NavTab[] = [
@@ -76,13 +86,13 @@ function KitchenInner() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {metrics.lowStock.length > 0 && (
+            {lowStock.length > 0 && (
               <button
                 type="button"
                 onClick={() => setTab("stock")}
                 className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-950"
               >
-                {metrics.lowStock.length} low
+                {lowStock.length} low
               </button>
             )}
             <p className="rounded-full bg-[var(--garden-fog)] px-3 py-1 text-xs font-semibold text-[var(--garden-deep)]">
@@ -192,13 +202,13 @@ function KitchenInner() {
             <h1 className="font-[family-name:var(--font-display)] text-[1.75rem] text-[var(--garden-deep)]">
               Stock & alerts
             </h1>
-            {metrics.criticalStock.length > 0 && (
+            {criticalStock.length > 0 && (
               <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-900">
                 Finishing soon:{" "}
-                {metrics.criticalStock.map((s) => s.name).join(", ")}
+                {criticalStock.map((s) => s.name).join(", ")}
               </p>
             )}
-            {metrics.lowStock.length === 0 ? (
+            {lowStock.length === 0 ? (
               <p className="rounded-2xl bg-emerald-50 px-4 py-4 text-sm text-emerald-950">
                 All stock above thresholds
               </p>

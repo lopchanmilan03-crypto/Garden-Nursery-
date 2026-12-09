@@ -2439,26 +2439,43 @@ export function defaultPackCost(sellPrice: number) {
 }
 
 /** Default pack + recipe when Owner adds a food item. */
+/**
+ * Seed Cost pack + linked Stock SKU for a newly added dish.
+ * Without stockSkuId, Kitchen Start silently deducts nothing — easy to miss.
+ */
 export function createCostingForNewDish(item: MenuItem): {
   pack: IngredientPack;
   recipe: DishCostRecipe;
+  stockItem: StockItem;
 } {
   const packId = `pack-${item.id}-main`;
+  const stockSkuId = `sku-${item.id}`;
   const packCost = item.cost ?? defaultPackCost(item.price);
+  const yieldQty = 10;
   return {
     pack: {
       id: packId,
       name: `${item.name} pack`,
       packCost,
       packLabel: "pack",
-      yieldQty: 10,
+      yieldQty,
       yieldLabel: "portion",
       ownedByMenuItemId: item.id,
+      stockSkuId,
     },
     recipe: {
       menuItemId: item.id,
       ingredients: [{ packId, unitsPerDish: 1 }],
       note: "Edit pack cost & yield for market prices",
+    },
+    stockItem: {
+      id: stockSkuId,
+      name: item.name,
+      unit: "portion",
+      // Two packs worth so Owner sees OK until kitchen starts burning through.
+      qty: yieldQty * 2,
+      lowAt: yieldQty,
+      category: "Menu",
     },
   };
 }
@@ -3269,6 +3286,32 @@ export function pruneSettledOrders(orders: DemoOrder[]): DemoOrder[] {
       o.status !== "served" &&
       o.status !== "cancelled",
   );
+}
+
+/**
+ * After day-roll prunes paid/served/cancelled orders, clear seat links so
+ * tables are not stuck on ghost orderIds (Owner cannot remove / Staff cannot seat).
+ */
+export function releaseTablesForOrders(
+  tables: TableSeat[],
+  orders: DemoOrder[],
+): TableSeat[] {
+  const live = new Set(orders.map((o) => o.id));
+  let changed = false;
+  const next = tables.map((t) => {
+    if (!t.orderId || live.has(t.orderId)) return t;
+    changed = true;
+    return { ...t, status: "open" as const, orderId: undefined };
+  });
+  return changed ? next : tables;
+}
+
+/** Drop finished kitchen cards so localStorage / board state stays lean. */
+export function pruneBumpedKitchenTickets(
+  tickets: KitchenTicket[],
+): KitchenTicket[] {
+  const live = tickets.filter((t) => t.status !== "bumped");
+  return live.length === tickets.length ? tickets : live;
 }
 
 /** Year summary for Owner Cost UI (best month + 12 bars). */
