@@ -52,6 +52,7 @@ export function CostTargetsPanel() {
     yieldLabel: "portion",
     stockSkuId: "",
   });
+  const [packQuery, setPackQuery] = useState("");
   const [attachFor, setAttachFor] = useState<Record<string, string>>({});
   const [ohSaved, setOhSaved] = useState(false);
   const ohSnapshot = useRef<string | null>(null);
@@ -94,6 +95,14 @@ export function CostTargetsPanel() {
     yearSummary.months.find((m) => m.monthKey === browseKey) ??
     yearSummary.months.find((m) => m.isCurrent) ??
     yearSummary.months[0];
+
+  const packQueryTrimmed = packQuery.trim();
+  const packQueryLower = packQueryTrimmed.toLowerCase();
+  const filteredPacks = packQueryLower
+    ? state.ingredientPacks.filter((p) =>
+        p.name.toLowerCase().includes(packQueryLower),
+      )
+    : state.ingredientPacks;
 
   function addFoodItem() {
     const name = newDish.name.trim();
@@ -474,8 +483,43 @@ export function CostTargetsPanel() {
           Shared list — link each pack to Stock; kitchen deducts on
           prepare/serve
         </p>
+        <div className="relative mt-3">
+          <input
+            className={cn(
+              fieldClass,
+              "h-12 border-[var(--garden-leaf)]/20 bg-[var(--garden-fog)]/40 pr-10",
+            )}
+            type="text"
+            inputMode="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="Find pack (e.g. Milk, Chiya)…"
+            value={packQuery}
+            onChange={(e) => setPackQuery(e.target.value)}
+            aria-label="Search ingredient packs"
+          />
+          {packQueryTrimmed.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setPackQuery("")}
+              className="absolute right-2 top-1.5 flex h-9 w-9 items-center justify-center rounded-lg text-lg text-[var(--garden-ink)]/45"
+              aria-label="Clear pack search"
+            >
+              ×
+            </button>
+          )}
+        </div>
         <ul className="mt-3 space-y-3">
-          {state.ingredientPacks.map((pack) => {
+          {filteredPacks.length === 0 ? (
+            <li className="rounded-xl bg-[var(--garden-fog)]/60 px-3 py-4 text-center text-sm text-[var(--garden-ink)]/45">
+              {packQueryTrimmed
+                ? `No pack matches “${packQueryTrimmed}”`
+                : "No ingredient packs yet"}
+            </li>
+          ) : (
+            filteredPacks.map((pack) => {
             const unit =
               pack.yieldQty > 0
                 ? +(pack.packCost / pack.yieldQty).toFixed(2)
@@ -575,7 +619,8 @@ export function CostTargetsPanel() {
                 </p>
               </li>
             );
-          })}
+          })
+          )}
         </ul>
         <div className="mt-4 space-y-2 border-t border-[var(--garden-leaf)]/10 pt-3">
           <p className="text-xs font-semibold text-[var(--garden-deep)]">
