@@ -53,6 +53,7 @@ export function CostTargetsPanel() {
     stockSkuId: "",
   });
   const [packQuery, setPackQuery] = useState("");
+  const [dishQuery, setDishQuery] = useState("");
   const [attachFor, setAttachFor] = useState<Record<string, string>>({});
   const [ohSaved, setOhSaved] = useState(false);
   const ohSnapshot = useRef<string | null>(null);
@@ -103,6 +104,14 @@ export function CostTargetsPanel() {
         p.name.toLowerCase().includes(packQueryLower),
       )
     : state.ingredientPacks;
+
+  const dishQueryTrimmed = dishQuery.trim();
+  const dishQueryLower = dishQueryTrimmed.toLowerCase();
+  const filteredDishes = dishQueryLower
+    ? metrics.dishCosts.filter((d) =>
+        d.name.toLowerCase().includes(dishQueryLower),
+      )
+    : metrics.dishCosts;
 
   function addFoodItem() {
     const name = newDish.name.trim();
@@ -737,7 +746,43 @@ export function CostTargetsPanel() {
         Per dish · tap to expand
       </p>
 
-      {metrics.dishCosts.map((dish) => {
+      <div className="relative">
+        <input
+          className={cn(
+            fieldClass,
+            "h-12 border-[var(--garden-leaf)]/20 bg-[var(--garden-fog)]/40 pr-10",
+          )}
+          type="text"
+          inputMode="search"
+          enterKeyHint="search"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder="Find dish (e.g. Americano, Chiya)…"
+          value={dishQuery}
+          onChange={(e) => setDishQuery(e.target.value)}
+          aria-label="Search dishes"
+        />
+        {dishQueryTrimmed.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setDishQuery("")}
+            className="absolute right-2 top-1.5 flex h-9 w-9 items-center justify-center rounded-lg text-lg text-[var(--garden-ink)]/45"
+            aria-label="Clear dish search"
+          >
+            ×
+          </button>
+        )}
+      </div>
+
+      {filteredDishes.length === 0 ? (
+        <p className="rounded-2xl bg-white px-3 py-4 text-center text-sm text-[var(--garden-ink)]/45 ring-1 ring-[var(--garden-leaf)]/10">
+          {dishQueryTrimmed
+            ? `No dish matches “${dishQueryTrimmed}”`
+            : "No dishes yet"}
+        </p>
+      ) : (
+        filteredDishes.map((dish) => {
         const open = openId === dish.menuItemId;
         const recipe = state.dishCostRecipes.find(
           (r) => r.menuItemId === dish.menuItemId,
@@ -992,7 +1037,8 @@ export function CostTargetsPanel() {
             ) : null}
           </article>
         );
-      })}
+      })
+      )}
     </div>
   );
 }
