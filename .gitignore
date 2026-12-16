@@ -7,3 +7,4 @@ out
 !.env.example
 tsconfig.tsbuildinfo
 .vercel
+.pglite/
