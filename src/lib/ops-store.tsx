@@ -95,6 +95,11 @@ import {
   type TableSeat,
   type Vendor,
 } from "@/lib/demo-data";
+import {
+  mergeLoginPasscodes,
+  toSharedOpsState,
+  type SharedOpsState,
+} from "@/lib/ops-shared";
 
 /**
  * Current durable ops key. Bump only when seed baseline must force a soft
@@ -102,6 +107,8 @@ import {
  */
 /** Soft-refresh v18: demo stock levels + Owner Out/Low correlation. */
 const STORAGE_KEY = "garden-restaurant-ops-v18";
+/** How often signed-in devices pull the shared Postgres board. */
+const SHARED_BOARD_POLL_MS = 2500;
 const LEGACY_STORAGE_KEYS = [
   "garden-restaurant-ops-v17",
   "garden-restaurant-ops-v16",
@@ -766,6 +773,91 @@ function sanitizeSession(
   return null;
 }
 
+/** Fold a shared Postgres snapshot into device state (keep session + passcodes). */
+function mergeSharedBoard(
+  local: OpsState,
+  remote: SharedOpsState | Partial<OpsState>,
+): OpsState {
+  return mergeState({
+    ...remote,
+    loginPeople: mergeLoginPasscodes(remote.loginPeople, local.loginPeople),
+    session: local.session,
+    role: local.role,
+    waiterName: local.waiterName,
+  });
+}
+
+async function fetchSharedBoard(): Promise<{
+  state: SharedOpsState;
+  version: number;
+  seeded: boolean;
+} | null> {
+  try {
+    const res = await fetch("/api/ops", {
+      method: "GET",
+      credentials: "same-origin",
+    });
+    if (res.status === 401 || res.status === 503) return null;
+    if (!res.ok) return null;
+    const body = (await res.json()) as {
+      state?: SharedOpsState;
+      version?: unknown;
+      seeded?: unknown;
+    };
+    if (!body.state || typeof body.state !== "object") return null;
+    const version = Number(body.version);
+    if (!Number.isFinite(version)) return null;
+    return {
+      state: body.state,
+      version,
+      seeded: body.seeded === true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function putSharedBoard(
+  state: OpsState,
+  version: number,
+): Promise<
+  | { ok: true; version: number }
+  | { ok: false; conflict?: { state: SharedOpsState; version: number } }
+> {
+  try {
+    const res = await fetch("/api/ops", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({
+        version,
+        state: toSharedOpsState(state),
+      }),
+    });
+    if (res.status === 409) {
+      const body = (await res.json()) as {
+        state?: SharedOpsState;
+        version?: unknown;
+      };
+      const remoteVersion = Number(body.version);
+      if (body.state && Number.isFinite(remoteVersion)) {
+        return {
+          ok: false,
+          conflict: { state: body.state, version: remoteVersion },
+        };
+      }
+      return { ok: false };
+    }
+    if (!res.ok) return { ok: false };
+    const body = (await res.json()) as { version?: unknown };
+    const nextVersion = Number(body.version);
+    if (!Number.isFinite(nextVersion)) return { ok: false };
+    return { ok: true, version: nextVersion };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export function OpsProvider({ children }: { children: ReactNode }) {
   // Clone the shared merge baseline once — avoid a second full seed build.
   const [state, setState] = useState<OpsState>(() =>
@@ -774,6 +866,15 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const stateRef = useRef(state);
   const readyRef = useRef(false);
+  /** Shared Postgres board version for optimistic concurrency. */
+  const boardVersionRef = useRef(0);
+  /** True after first successful GET/PUT while signed in. */
+  const serverSyncedRef = useRef(false);
+  /** Last shared JSON we pulled or successfully pushed (skip echo writes). */
+  const lastSharedJsonRef = useRef("");
+  const serverPushInFlightRef = useRef(false);
+  /** Coalesce pushes that arrive while a PUT is in flight. */
+  const pendingServerPushRef = useRef(false);
 
   useLayoutEffect(() => {
     stateRef.current = state;
@@ -785,6 +886,60 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     setState(next);
   }, []);
 
+  const hasUnsyncedSharedEdits = useCallback(() => {
+    const sharedJson = JSON.stringify(toSharedOpsState(stateRef.current));
+    return sharedJson !== lastSharedJsonRef.current;
+  }, []);
+
+  const adoptSharedBoard = useCallback(
+    (remote: SharedOpsState, version: number) => {
+      const merged = mergeSharedBoard(stateRef.current, remote);
+      boardVersionRef.current = version;
+      lastSharedJsonRef.current = JSON.stringify(toSharedOpsState(merged));
+      commitState(merged);
+      try {
+        writeOpsToStorage(merged);
+        clearLegacyOpsKeys();
+      } catch {
+        /* ignore */
+      }
+    },
+    [commitState],
+  );
+
+  const pushSharedBoardNow = useCallback(async () => {
+    if (!readyRef.current || !serverSyncedRef.current) return;
+    if (!stateRef.current.session) return;
+    if (serverPushInFlightRef.current) {
+      pendingServerPushRef.current = true;
+      return;
+    }
+    const sharedJson = JSON.stringify(toSharedOpsState(stateRef.current));
+    if (sharedJson === lastSharedJsonRef.current) return;
+    serverPushInFlightRef.current = true;
+    try {
+      const result = await putSharedBoard(
+        stateRef.current,
+        boardVersionRef.current,
+      );
+      if (result.ok) {
+        boardVersionRef.current = result.version;
+        lastSharedJsonRef.current = sharedJson;
+      } else if (result.conflict) {
+        // Prefer not to clobber local unsynced edits: retry once on next tick
+        // after adopting only when we had no local drift beyond the conflict base.
+        adoptSharedBoard(result.conflict.state, result.conflict.version);
+        pendingServerPushRef.current = false;
+      }
+    } finally {
+      serverPushInFlightRef.current = false;
+      if (pendingServerPushRef.current) {
+        pendingServerPushRef.current = false;
+        void pushSharedBoardNow();
+      }
+    }
+  }, [adoptSharedBoard]);
+
   const persistNow = useCallback(() => {
     if (!readyRef.current) return;
     try {
@@ -793,7 +948,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     } catch {
       /* quota / private mode */
     }
-  }, []);
+    void pushSharedBoardNow();
+  }, [pushSharedBoardNow]);
 
   useEffect(() => {
     // Hydrate once from localStorage (client-only; avoid SSR mismatch).
@@ -850,6 +1006,38 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       } catch {
         /* ignore */
       }
+      // keepalive so last kitchen/stock edits can still reach Postgres on hide.
+      if (
+        !serverSyncedRef.current ||
+        !stateRef.current.session ||
+        !hasUnsyncedSharedEdits()
+      ) {
+        return;
+      }
+      try {
+        void fetch("/api/ops", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          keepalive: true,
+          body: JSON.stringify({
+            version: boardVersionRef.current,
+            state: toSharedOpsState(stateRef.current),
+          }),
+        }).then(async (res) => {
+          if (!res.ok) return;
+          const body = (await res.json()) as { version?: unknown };
+          const nextVersion = Number(body.version);
+          if (Number.isFinite(nextVersion)) {
+            boardVersionRef.current = nextVersion;
+            lastSharedJsonRef.current = JSON.stringify(
+              toSharedOpsState(stateRef.current),
+            );
+          }
+        });
+      } catch {
+        /* best-effort */
+      }
     }
     function onVisibility() {
       if (document.visibilityState === "hidden") flush();
@@ -863,7 +1051,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", onVisibility);
       flush();
     };
-  }, []);
+  }, [hasUnsyncedSharedEdits]);
 
   useEffect(() => {
     function onStorage(e: StorageEvent) {
@@ -877,6 +1065,66 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, [commitState]);
+
+  /**
+   * After passcode login: hydrate from shared Postgres so Owner/Staff/Kitchen
+   * phones share one board. Empty DB seeds demo data; first device can push
+   * its localStorage board when the server was just seeded.
+   */
+  useEffect(() => {
+    if (!ready || !state.session) {
+      serverSyncedRef.current = false;
+      return;
+    }
+
+    let cancelled = false;
+
+    async function syncFromServer() {
+      const board = await fetchSharedBoard();
+      if (cancelled || !board) return;
+
+      if (board.seeded) {
+        // Fresh DB — keep this device's local board and publish it.
+        boardVersionRef.current = board.version;
+        lastSharedJsonRef.current = JSON.stringify(board.state);
+        serverSyncedRef.current = true;
+        await pushSharedBoardNow();
+        return;
+      }
+
+      adoptSharedBoard(board.state, board.version);
+      serverSyncedRef.current = true;
+    }
+
+    void syncFromServer();
+
+    const pollId = window.setInterval(() => {
+      if (cancelled || !serverSyncedRef.current) return;
+      if (serverPushInFlightRef.current) return;
+      void (async () => {
+        // Dirty local board: push first instead of clobbering kitchen/stock edits.
+        if (hasUnsyncedSharedEdits()) {
+          await pushSharedBoardNow();
+          return;
+        }
+        const board = await fetchSharedBoard();
+        if (cancelled || !board) return;
+        if (board.version <= boardVersionRef.current) return;
+        adoptSharedBoard(board.state, board.version);
+      })();
+    }, SHARED_BOARD_POLL_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(pollId);
+    };
+  }, [
+    ready,
+    state.session?.staffId,
+    adoptSharedBoard,
+    pushSharedBoardNow,
+    hasUnsyncedSharedEdits,
+  ]);
 
   /** Auto day-close + roll forward in Asia/Kathmandu. */
   useEffect(() => {
@@ -2449,8 +2697,13 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     } catch {
       /* ignore quota / private mode */
     }
+    // Force a shared push even if seed matches a prior pull.
+    lastSharedJsonRef.current = "";
     commitState(next);
-  }, [commitState]);
+    if (session && serverSyncedRef.current) {
+      void pushSharedBoardNow();
+    }
+  }, [commitState, pushSharedBoardNow]);
 
   const payableTotal = useCallback(
     (order: DemoOrder) =>
