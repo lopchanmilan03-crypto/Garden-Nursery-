@@ -18,6 +18,8 @@ import {
   timingSafeEqualString,
   type CredPerson,
 } from "@/lib/session-auth";
+import { allowRateLimited, clientKeyFromRequest } from "@/lib/rate-limit";
+import { assertSameOriginMutation } from "@/lib/ops-shared";
 
 function readCookie(request: Request, name: string): string {
   const header = request.headers.get("cookie") ?? "";
@@ -96,6 +98,17 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: "staffId and passcode required" },
       { status: 400 },
+    );
+  }
+
+  // Passcode attempts only (not cookie refresh): blunt public brute-force.
+  const originBlock = assertSameOriginMutation(request);
+  if (originBlock) return originBlock;
+  const loginKey = clientKeyFromRequest(request, "session-login");
+  if (!allowRateLimited(loginKey, 20, 60_000)) {
+    return NextResponse.json(
+      { error: "Too many login attempts — try again shortly" },
+      { status: 429 },
     );
   }
 
