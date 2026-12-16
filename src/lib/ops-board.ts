@@ -101,11 +101,9 @@ function assertSharedShape(value: unknown): asserts value is OpsState {
 }
 
 export async function saveOpsBoard(
-  incoming: unknown,
+  shared: SharedOpsState,
   expectedVersion: number,
 ): Promise<OpsBoardSaveResult> {
-  assertSharedShape(incoming);
-  const shared = toSharedOpsState(incoming);
   const updated = await sql<BoardRow>(
     `update ops_board
      set state = $1::jsonb,
@@ -132,3 +130,5 @@ export async function saveOpsBoard(
     state: current.state,
   };
 }
+
+export { assertSharedShape };

@@ -1,6 +1,15 @@
 import { NextResponse } from "next/server";
-import { loadOpsBoard, saveOpsBoard } from "@/lib/ops-board";
-import { assertSameOriginMutation } from "@/lib/ops-shared";
+import {
+  applyRoleScopedWrite,
+  canWriteOpsBoard,
+  projectOpsForSession,
+} from "@/lib/ops-authz";
+import {
+  assertSharedShape,
+  loadOpsBoard,
+  saveOpsBoard,
+} from "@/lib/ops-board";
+import { assertSameOriginMutation, toSharedOpsState } from "@/lib/ops-shared";
 import {
   SESSION_COOKIE,
   decodeSignedSession,
@@ -46,12 +55,15 @@ export async function GET(request: Request) {
   try {
     const board = await loadOpsBoard();
     return NextResponse.json({
-      state: board.state,
+      state: projectOpsForSession(board.state, auth.session),
       version: board.version,
       seeded: board.seeded,
     });
   } catch (error) {
-    console.error("ops GET failed", error instanceof Error ? error.message : "error");
+    console.error(
+      "ops GET failed",
+      error instanceof Error ? error.message : "error",
+    );
     return NextResponse.json(
       { error: "Could not load shared board" },
       { status: 500 },
@@ -59,13 +71,17 @@ export async function GET(request: Request) {
   }
 }
 
-/** Persist shared ops board from a signed-in staff device. */
+/** Persist shared ops board from a signed-in staff device (role-scoped). */
 export async function PUT(request: Request) {
   const originBlock = assertSameOriginMutation(request);
   if (originBlock) return originBlock;
 
   const auth = await requireSession(request);
   if ("error" in auth && auth.error) return auth.error;
+
+  if (!canWriteOpsBoard(auth.session)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   let body: unknown;
   try {
@@ -86,12 +102,27 @@ export async function PUT(request: Request) {
   }
 
   try {
-    const result = await saveOpsBoard(obj.state, version);
+    assertSharedShape(obj.state);
+    const incoming = toSharedOpsState(obj.state);
+    // Load current row so non-owner writes cannot invent owner-only fields.
+    const current = await loadOpsBoard();
+    if (current.version !== version) {
+      return NextResponse.json(
+        {
+          error: "Conflict",
+          state: projectOpsForSession(current.state, auth.session),
+          version: current.version,
+        },
+        { status: 409 },
+      );
+    }
+    const merged = applyRoleScopedWrite(current.state, incoming, auth.session);
+    const result = await saveOpsBoard(merged, version);
     if (!result.ok) {
       return NextResponse.json(
         {
           error: "Conflict",
-          state: result.state,
+          state: projectOpsForSession(result.state, auth.session),
           version: result.version,
         },
         { status: 409 },
@@ -100,7 +131,7 @@ export async function PUT(request: Request) {
     return NextResponse.json({
       ok: true,
       version: result.version,
-      state: result.state,
+      state: projectOpsForSession(result.state, auth.session),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";

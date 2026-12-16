@@ -19,6 +19,7 @@ import {
   type CredPerson,
   type CredStore,
 } from "@/lib/session-auth";
+import { assertSameOriginMutation } from "@/lib/ops-shared";
 
 function readCookie(request: Request, name: string): string {
   const header = request.headers.get("cookie") ?? "";
@@ -46,6 +47,9 @@ type IncomingPerson = {
  * the cookie; after that, this route owns the hashed Owner credential.
  */
 export async function POST(request: Request) {
+  const originBlock = assertSameOriginMutation(request);
+  if (originBlock) return originBlock;
+
   const secret = getSessionSecret();
   if (!secret) {
     return NextResponse.json(
