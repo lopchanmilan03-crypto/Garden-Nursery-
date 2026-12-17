@@ -96,6 +96,10 @@ import {
   type Vendor,
 } from "@/lib/demo-data";
 import {
+  maybeNotifyDailySales,
+  maybeNotifyLowStock,
+} from "@/lib/client-alerts";
+import {
   mergeLoginPasscodes,
   toSharedOpsState,
   type SharedOpsState,
@@ -1256,6 +1260,45 @@ export function OpsProvider({ children }: { children: ReactNode }) {
 
     return () => window.clearInterval(id);
   }, [ready]);
+
+  /**
+   * Owner email alerts via Resend (no-op without RESEND_API_KEY / alert email).
+   * Low-stock: once per SKU per Kathmandu day (sessionStorage).
+   * Daily summary: on closed transition only (skip first hydrate).
+   */
+  const dayClosedAlertRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!ready || !state.session) return;
+    maybeNotifyLowStock(
+      state.stock,
+      state.settings,
+      state.dayClose.date,
+    );
+
+    const closed = state.dayClose.closed;
+    if (dayClosedAlertRef.current === null) {
+      dayClosedAlertRef.current = closed;
+      return;
+    }
+    if (closed && !dayClosedAlertRef.current) {
+      const snap = stateRef.current;
+      const record =
+        snap.dayHistory.find((h) => h.date === snap.dayClose.date) ??
+        buildDayRecord(snap, {
+          auto: snap.dayClose.autoClosed,
+          closedAt: snap.dayClose.closedAt ?? kathmanduTime(),
+        });
+      maybeNotifyDailySales(record, snap.settings);
+    }
+    dayClosedAlertRef.current = closed;
+  }, [
+    ready,
+    state.session,
+    state.stock,
+    state.settings,
+    state.dayClose.closed,
+    state.dayClose.date,
+  ]);
 
   /**
    * Eager stateRef so SoftNumberInput capture → pagehide flush sees latest.

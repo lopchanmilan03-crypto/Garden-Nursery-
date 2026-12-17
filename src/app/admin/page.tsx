@@ -1053,6 +1053,69 @@ function AdminInner() {
             />
             <div className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
               <p className="font-semibold text-[var(--garden-deep)]">
+                Email alerts
+              </p>
+              <p className="mt-1 text-xs text-[var(--garden-ink)]/50">
+                Low stock + optional end-of-day sales (Resend). Needs{" "}
+                <span className="font-mono">RESEND_API_KEY</span> in app
+                secrets — quiet when unset.
+              </p>
+              <label className="mt-3 block text-[11px] text-[var(--garden-ink)]/50">
+                Alert email
+                <input
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  placeholder="owner@example.com"
+                  className="mt-1 h-11 w-full rounded-xl border border-[var(--garden-leaf)]/15 px-3 text-sm font-semibold text-[var(--garden-deep)]"
+                  value={state.settings.alertEmail ?? ""}
+                  onChange={(e) =>
+                    updateSettings({ alertEmail: e.target.value })
+                  }
+                />
+              </label>
+              <label className="mt-3 flex min-h-11 items-center gap-3 text-sm text-[var(--garden-deep)]">
+                <input
+                  type="checkbox"
+                  className="size-5 accent-[var(--garden-leaf)]"
+                  checked={state.settings.emailLowStockAlerts !== false}
+                  onChange={(e) =>
+                    updateSettings({
+                      emailLowStockAlerts: e.target.checked,
+                    })
+                  }
+                />
+                Email when stock hits low
+              </label>
+              <label className="mt-2 flex min-h-11 items-center gap-3 text-sm text-[var(--garden-deep)]">
+                <input
+                  type="checkbox"
+                  className="size-5 accent-[var(--garden-leaf)]"
+                  checked={Boolean(state.settings.emailDailySalesSummary)}
+                  onChange={(e) =>
+                    updateSettings({
+                      emailDailySalesSummary: e.target.checked,
+                    })
+                  }
+                />
+                End-of-day sales summary
+              </label>
+            </div>
+            <div className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
+              <p className="font-semibold text-[var(--garden-deep)]">
+                Uptime monitor
+              </p>
+              <p className="mt-1 text-xs text-[var(--garden-ink)]/50">
+                Point Better Stack (or any free HTTP monitor) at{" "}
+                <span className="font-mono">/api/health</span> — expects 200
+                and a database ping. Example:{" "}
+                <span className="font-mono break-all">
+                  https://your-app-host/api/health
+                </span>
+              </p>
+            </div>
+            <div className="rounded-2xl bg-white p-4 ring-1 ring-[var(--garden-leaf)]/10">
+              <p className="font-semibold text-[var(--garden-deep)]">
                 Auto day-close
               </p>
               <p className="mt-1 text-xs text-[var(--garden-ink)]/50">

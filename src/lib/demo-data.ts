@@ -1554,6 +1554,15 @@ export type OpsSettings = {
    * Legacy role passcodes (migrated into LoginPerson). Prefer per-person codes.
    */
   rolePasscodes?: RolePasscodes;
+  /** Owner inbox for Resend low-stock / daily sales emails. */
+  alertEmail?: string;
+  /**
+   * Email when stock hits low/critical. Default on when alertEmail is set
+   * (treat undefined as enabled).
+   */
+  emailLowStockAlerts?: boolean;
+  /** Optional end-of-day sales summary email (default off). */
+  emailDailySalesSummary?: boolean;
 };
 
 /** Pack → yield for recipe costing (e.g. milk NPR 100 → 10 cups). */

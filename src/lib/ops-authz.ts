@@ -88,5 +88,10 @@ export function projectOpsForSession(
         ? { ...o, monthlyAmount: 0, payPerStaff: 0 }
         : o,
     ),
+    // Hide Owner inbox from floor devices (alerts still fire server-side).
+    settings: {
+      ...state.settings,
+      alertEmail: undefined,
+    },
   };
 }

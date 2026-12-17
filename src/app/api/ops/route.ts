@@ -9,6 +9,7 @@ import {
   loadOpsBoard,
   saveOpsBoard,
 } from "@/lib/ops-board";
+import { captureException } from "@/lib/error-tracking";
 import { assertSameOriginMutation, toSharedOpsState } from "@/lib/ops-shared";
 import {
   SESSION_COOKIE,
@@ -60,6 +61,7 @@ export async function GET(request: Request) {
       seeded: board.seeded,
     });
   } catch (error) {
+    void captureException(error, { tags: { route: "ops", method: "GET" } });
     console.error(
       "ops GET failed",
       error instanceof Error ? error.message : "error",
@@ -138,6 +140,7 @@ export async function PUT(request: Request) {
     if (message.startsWith("Invalid ops state")) {
       return NextResponse.json({ error: "Invalid state" }, { status: 400 });
     }
+    void captureException(error, { tags: { route: "ops", method: "PUT" } });
     console.error("ops PUT failed", message || "error");
     return NextResponse.json(
       { error: "Could not save shared board" },
