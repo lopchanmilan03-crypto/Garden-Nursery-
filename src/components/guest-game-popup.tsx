@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { cn } from "@/lib/utils";
 
 type GameId = "cups" | "shots" | "wheel";
@@ -30,7 +30,7 @@ const WHEEL_COLORS = [
 
 const GAMES: { id: GameId; title: string; hint: string }[] = [
   { id: "cups", title: "Three cups", hint: "Follow the leaf, then pick a cup" },
-  { id: "shots", title: "Three shots", hint: "Tap Shoot when the ball is under the hoop" },
+  { id: "shots", title: "Three shots", hint: "Pull the ball, then let go to shoot" },
   { id: "wheel", title: "Prize wheel", hint: "Spin once for a preview perk" },
 ];
 
@@ -491,63 +491,466 @@ function CupsGame({ onDone }: { onDone: (line: string) => void }) {
   );
 }
 
+const COURT_W = 360;
+const COURT_H = 360;
+const BALL_R = 28;
+const REST_Y = 258;
+const RIM_Y = 124;
+const RIM_HALF = 32;
+const GRAVITY = 980;
+const SHOT_HOOPS = [180, 118, 242] as const;
+
+type CourtPoint = { x: number; y: number };
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function hoopForShot(shot: number) {
+  return SHOT_HOOPS[Math.min(SHOT_HOOPS.length, Math.max(1, shot)) - 1];
+}
+
+function launchVelocity(ballX: number, ballY: number, restX: number) {
+  const pullX = ballX - restX;
+  const targetApex = 80;
+  const rise = Math.sqrt(2 * GRAVITY * Math.max(48, ballY - targetApex));
+  const vx = clamp(-pullX * 2.3, -520, 520);
+  return { vx, vy: -rise };
+}
+
+function shotMakes(ballX: number, ballY: number, hoop: number) {
+  const { vx, vy } = launchVelocity(ballX, ballY, hoop);
+  let x = ballX;
+  let y = ballY;
+  let vxn = vx;
+  let vyn = vy;
+  let bounced = false;
+  const dt = 0.016;
+  for (let i = 0; i < 180; i += 1) {
+    vyn += GRAVITY * dt;
+    x += vxn * dt;
+    y += vyn * dt;
+    if (x < BALL_R) {
+      x = BALL_R;
+      vxn = Math.abs(vxn) * 0.58;
+      bounced = true;
+    } else if (x > COURT_W - BALL_R) {
+      x = COURT_W - BALL_R;
+      vxn = -Math.abs(vxn) * 0.58;
+      bounced = true;
+    }
+    if (vyn > 0 && y >= RIM_Y) return !bounced && Math.abs(x - hoop) <= 22;
+    if (y > COURT_H) return false;
+  }
+  return false;
+}
+
+function previewArc(ballX: number, ballY: number, restX: number) {
+  const { vx, vy } = launchVelocity(ballX, ballY, restX);
+  const points: CourtPoint[] = [];
+  let x = ballX;
+  let y = ballY;
+  let vyn = vy;
+  const dt = 0.034;
+  for (let i = 0; i < 28; i += 1) {
+    vyn += GRAVITY * dt;
+    x += vx * dt;
+    y += vyn * dt;
+    if (i % 2 === 0) points.push({ x, y });
+    if (y > COURT_H - 10 || x < 10 || x > COURT_W - 10) break;
+    if (vyn > 0 && y > RIM_Y + 8) break;
+  }
+  return points;
+}
+
+function BasketballMark({ spin }: { spin: number }) {
+  return (
+    <g transform={`rotate(${spin})`}>
+      <circle r={BALL_R} fill="url(#guest-ball-shade)" />
+      <circle r={BALL_R - 0.6} fill="none" stroke="#9a4310" strokeWidth="1.2" opacity="0.35" />
+      <path d="M0 -26.4 C1.6 -12 1.6 12 0 26.4" stroke="#2a160c" strokeWidth="1.7" fill="none" />
+      <path d="M-26.2 0.6 C-12 5.2 12 5.2 26.2 -0.4" stroke="#2a160c" strokeWidth="1.7" fill="none" />
+      <path d="M-19.2 -18.8 C-7.2 -8.4 -7.2 8.4 -19.2 18.8" stroke="#2a160c" strokeWidth="1.7" fill="none" />
+      <path d="M19.2 -18.8 C7.2 -8.4 7.2 8.4 19.2 18.8" stroke="#2a160c" strokeWidth="1.7" fill="none" />
+      <ellipse cx="-8.5" cy="-10.5" rx="7.4" ry="4.4" fill="#ffe0b0" opacity="0.78" />
+      <ellipse cx="9" cy="12" rx="6" ry="3.2" fill="#8a340c" opacity="0.18" />
+    </g>
+  );
+}
+
+function CourtRoom() {
+  return (
+    <g>
+      <rect width={COURT_W} height={COURT_H} fill="#c3ced8" />
+      <path d="M0 0 H54 L42 22 V228 L0 286 Z" fill="#aebcc9" />
+      <path d="M360 0 H306 L318 22 V228 L360 286 Z" fill="#b4c1cd" />
+      <path d="M42 22 H318 V228 H42 Z" fill="url(#guest-court-fill)" />
+      <path d="M42 22 H54 V228 H42 Z" fill="#b7c4d0" opacity="0.55" />
+      <path d="M306 22 H318 V228 H306 Z" fill="#bcc8d3" opacity="0.45" />
+      <path d="M42 228 H318 L360 286 V360 H0 V286 Z" fill="url(#guest-court-floor)" />
+      <path d="M0 318 H360 V360 H0 Z" fill="#b7c3cf" />
+      <ellipse cx="180" cy="292" rx="128" ry="18" fill="#d5dee6" opacity="0.34" />
+      <path d="M42 22 H318 V228 H42 Z" fill="none" stroke="rgba(72, 88, 104, 0.14)" strokeWidth="8" />
+    </g>
+  );
+}
+
+function HoopNet({ hoopX, swish }: { hoopX: number; swish: boolean }) {
+  const rows = [0, 12, 24, 36, 48, 60];
+  const widths = [33, 30, 26, 21, 16, 11];
+  return (
+    <g className={cn("guest-net", swish ? "guest-net-swish" : "")}>
+      {rows.slice(0, -1).map((y, row) => {
+        const topW = widths[row];
+        const botW = widths[row + 1];
+        const nextY = rows[row + 1];
+        const cols = 7;
+        return (
+          <g key={y}>
+            {Array.from({ length: cols + 1 }, (_, col) => {
+              const t = col / cols;
+              const x1 = hoopX - topW + t * topW * 2;
+              const x2 = hoopX - botW + ((col + 0.5) / cols) * botW * 2;
+              const x3 = hoopX - botW + ((col - 0.5) / cols) * botW * 2;
+              return (
+                <g key={col}>
+                  <path
+                    d={`M${x1} ${RIM_Y + 5 + y} L${x2} ${RIM_Y + 5 + nextY}`}
+                    stroke="#ffffff"
+                    strokeWidth="2.15"
+                    fill="none"
+                    strokeLinecap="round"
+                  />
+                  {col > 0 ? (
+                    <path
+                      d={`M${x1} ${RIM_Y + 5 + y} L${x3} ${RIM_Y + 5 + nextY}`}
+                      stroke="#f4f8fc"
+                      strokeWidth="1.7"
+                      fill="none"
+                      strokeLinecap="round"
+                    />
+                  ) : null}
+                </g>
+              );
+            })}
+          </g>
+        );
+      })}
+      <path
+        d={`M${hoopX - 11} ${RIM_Y + 66} Q ${hoopX} ${RIM_Y + 74} ${hoopX + 11} ${RIM_Y + 66}`}
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth="1.8"
+      />
+    </g>
+  );
+}
+
 function ShotsGame({ onDone }: { onDone: (line: string) => void }) {
+  const courtRef = useRef<SVGSVGElement>(null);
   const [shot, setShot] = useState(1);
   const [makes, setMakes] = useState(0);
-  const [needle, setNeedle] = useState(12);
+  const hoopX = hoopForShot(shot);
+  const [shownHoop, setShownHoop] = useState<number>(SHOT_HOOPS[0]);
+  const [ball, setBall] = useState<CourtPoint>({ x: SHOT_HOOPS[0], y: REST_Y });
+  const [spin, setSpin] = useState(0);
+  const [aiming, setAiming] = useState(false);
+  const [dots, setDots] = useState<CourtPoint[]>([]);
   const [flash, setFlash] = useState<"make" | "miss" | null>(null);
   const [swish, setSwish] = useState(false);
-  const dir = useRef(1);
   const locked = useRef(false);
-  const shotTimer = useRef<number | null>(null);
+  const flying = useRef(false);
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+  const hoopReady = useRef(true);
+  const frame = useRef<number | null>(null);
+  const settleTimer = useRef<number | null>(null);
   const reduceMotion = usePrefersReducedMotion();
+  const makesRef = useRef(0);
+  const shotRef = useRef(1);
+  const hoopRef = useRef<number>(SHOT_HOOPS[0]);
+  const shownHoopRef = useRef<number>(SHOT_HOOPS[0]);
+
+  useEffect(() => {
+    makesRef.current = makes;
+  }, [makes]);
+
+  useEffect(() => {
+    shotRef.current = shot;
+    hoopRef.current = hoopForShot(shot);
+  }, [shot]);
+
+  useEffect(() => {
+    let frameId = 0;
+    const from = shownHoopRef.current;
+    const started = performance.now();
+    const duration = reduceMotion || from === hoopX ? 0 : 520;
+    hoopReady.current = duration === 0;
+    const tick = (now: number) => {
+      const t = duration === 0 ? 1 : Math.min(1, (now - started) / duration);
+      const eased = 1 - (1 - t) ** 3;
+      const next = from + (hoopX - from) * eased;
+      shownHoopRef.current = next;
+      setShownHoop(next);
+      if (!flying.current && !drag.current) setBall({ x: next, y: REST_Y });
+      if (t < 1) {
+        frameId = window.requestAnimationFrame(tick);
+        return;
+      }
+      hoopReady.current = true;
+      if (!flying.current) locked.current = false;
+    };
+    frameId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [hoopX, reduceMotion]);
 
   useEffect(() => {
     return () => {
-      if (shotTimer.current) window.clearTimeout(shotTimer.current);
+      if (frame.current) window.cancelAnimationFrame(frame.current);
+      if (settleTimer.current) window.clearTimeout(settleTimer.current);
     };
   }, []);
 
-  useEffect(() => {
-    if (flash) return;
-    const id = window.setInterval(() => {
-      setNeedle((prev) => {
-        let next = prev + dir.current * 3.2;
-        if (next >= 94) {
-          next = 94;
-          dir.current = -1;
-        } else if (next <= 6) {
-          next = 6;
-          dir.current = 1;
-        }
-        return next;
-      });
-    }, 32);
-    return () => window.clearInterval(id);
-  }, [flash]);
+  function courtPoint(event: PointerEvent<SVGSVGElement>) {
+    const svg = courtRef.current;
+    const restX = hoopRef.current;
+    if (!svg) return { x: restX, y: REST_Y };
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return { x: restX, y: REST_Y };
+    try {
+      const point = svg.createSVGPoint();
+      point.x = event.clientX;
+      point.y = event.clientY;
+      const mapped = point.matrixTransform(ctm.inverse());
+      if (!Number.isFinite(mapped.x) || !Number.isFinite(mapped.y)) {
+        return { x: restX, y: REST_Y };
+      }
+      return { x: mapped.x, y: mapped.y };
+    } catch {
+      return { x: restX, y: REST_Y };
+    }
+  }
 
-  function shoot() {
-    if (locked.current || flash) return;
-    locked.current = true;
-    const made = needle >= 42 && needle <= 58;
+  function placeBall(point: CourtPoint) {
+    const restX = hoopRef.current;
+    const next = {
+      x: clamp(point.x, 36, COURT_W - 36),
+      y: clamp(point.y, 176, COURT_H - BALL_R - 12),
+    };
+    setBall(next);
+    setDots(previewArc(next.x, next.y, restX));
+    return next;
+  }
+
+  function finishShot(made: boolean) {
+    flying.current = false;
+    const nextMakes = makesRef.current + (made ? 1 : 0);
+    if (made) {
+      makesRef.current = nextMakes;
+      setMakes(nextMakes);
+    }
     setFlash(made ? "make" : "miss");
     setSwish(made);
-    const nextMakes = makes + (made ? 1 : 0);
-    if (made) setMakes(nextMakes);
-    shotTimer.current = window.setTimeout(() => {
-      if (shot >= 3) {
+    settleTimer.current = window.setTimeout(() => {
+      if (shotRef.current >= 3) {
         onDone(`${nextMakes} of 3`);
         return;
       }
-      setShot((n) => n + 1);
+      const nextShot = shotRef.current + 1;
+      const nextHoop = hoopForShot(nextShot);
+      hoopReady.current = Math.abs(shownHoopRef.current - nextHoop) < 0.5;
+      locked.current = !hoopReady.current;
+      setShot(nextShot);
       setFlash(null);
       setSwish(false);
-      locked.current = false;
+      setBall({ x: shownHoopRef.current, y: REST_Y });
+      setSpin(0);
+      setDots([]);
     }, reduceMotion ? 280 : 980);
   }
 
-  const missLeft = needle < 50 ? Math.max(8, needle - 22) : Math.min(92, needle + 22);
-  const trackLeft = flash === "make" ? 50 : flash === "miss" ? missLeft : needle;
+  function fly(start: CourtPoint, vx: number, vy: number, hoop: number) {
+    if (reduceMotion) {
+      const made = shotMakes(start.x, start.y, hoop);
+      setBall(made ? { x: hoop, y: RIM_Y + 2 } : { x: start.x < hoop ? 62 : 298, y: REST_Y });
+      finishShot(made);
+      return;
+    }
+
+    flying.current = true;
+    let x = start.x;
+    let y = start.y;
+    let vxn = vx;
+    let vyn = vy;
+    let rot = 0;
+    let crossed = false;
+    let made = false;
+    let bounced = false;
+    let last = performance.now();
+    let acc = 0;
+    const step = 0.016;
+    const boardLeft = hoop - 70;
+    const boardRight = hoop + 70;
+
+    const tick = (now: number) => {
+      acc += Math.min(0.05, (now - last) / 1000);
+      last = now;
+      while (acc >= step) {
+        acc -= step;
+        vyn += GRAVITY * step;
+        x += vxn * step;
+        y += vyn * step;
+        rot += (vxn === 0 ? 220 : vxn) * step * 0.42;
+
+        if (x < BALL_R) {
+          x = BALL_R;
+          vxn = Math.abs(vxn) * 0.58;
+          bounced = true;
+        } else if (x > COURT_W - BALL_R) {
+          x = COURT_W - BALL_R;
+          vxn = -Math.abs(vxn) * 0.58;
+          bounced = true;
+        }
+
+        if (y < 22) {
+          y = 22;
+          vyn = Math.abs(vyn) * 0.35;
+        }
+
+        const hitBoard = vyn < 0 && y < 62 && y > 34 && x > boardLeft && x < boardRight;
+        if (hitBoard) {
+          vyn = Math.abs(vyn) * 0.34;
+          y = 64;
+          vxn *= 0.62;
+        }
+
+        if (!crossed && y >= RIM_Y && vyn > 0) {
+          crossed = true;
+          const offset = Math.abs(x - hoop);
+          if (!bounced && offset <= 22) {
+            made = true;
+            x = hoop;
+            vxn *= 0.08;
+            vyn = Math.max(vyn * 0.28, 70);
+          } else if (offset < RIM_HALF + 14) {
+            vxn += x < hoop ? -160 : 160;
+            vyn = -Math.abs(vyn) * 0.46;
+            y = RIM_Y - 3;
+          }
+        }
+
+        if (vyn > 0 && y > COURT_H - BALL_R - 8) {
+          y = COURT_H - BALL_R - 8;
+          setBall({ x, y });
+          setSpin(rot);
+          finishShot(made);
+          return;
+        }
+
+        if (made && y > RIM_Y + 10) {
+          setBall({ x: hoop, y: RIM_Y + 2 });
+          setSpin(rot);
+          finishShot(true);
+          return;
+        }
+      }
+
+      setBall({ x, y });
+      setSpin(rot);
+      frame.current = window.requestAnimationFrame(tick);
+    };
+
+    frame.current = window.requestAnimationFrame(tick);
+  }
+
+  function releaseShot(from: CourtPoint) {
+    if (locked.current || flying.current) return;
+    const restX = hoopRef.current;
+    const pull = Math.hypot(from.x - restX, from.y - REST_Y);
+    if (pull < 18) {
+      setBall({ x: restX, y: REST_Y });
+      setDots([]);
+      setAiming(false);
+      return;
+    }
+    locked.current = true;
+    setAiming(false);
+    setDots([]);
+    const { vx, vy } = launchVelocity(from.x, from.y, restX);
+    fly(from, vx, vy, restX);
+  }
+
+  function shootStraight() {
+    if (locked.current || flying.current || flash || !hoopReady.current) return;
+    const pulled = { x: hoopRef.current, y: Math.min(COURT_H - BALL_R - 12, REST_Y + 64) };
+    setBall(pulled);
+    releaseShot(pulled);
+  }
+
+  function onPointerDown(event: PointerEvent<SVGSVGElement>) {
+    if (locked.current || flying.current || flash || !hoopReady.current) return;
+    const point = courtPoint(event);
+    const nearBall = Math.hypot(point.x - ball.x, point.y - ball.y) < 48;
+    if (!nearBall) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { id: event.pointerId, x: point.x, y: point.y };
+    setAiming(true);
+    placeBall(point);
+  }
+
+  function onPointerMove(event: PointerEvent<SVGSVGElement>) {
+    if (!drag.current || drag.current.id !== event.pointerId) return;
+    placeBall(courtPoint(event));
+  }
+
+  function cancelAim() {
+    drag.current = null;
+    setAiming(false);
+    setDots([]);
+    setBall({ x: hoopRef.current, y: REST_Y });
+  }
+
+  function onPointerUp(event: PointerEvent<SVGSVGElement>) {
+    if (!drag.current || drag.current.id !== event.pointerId) return;
+    const start = drag.current;
+    drag.current = null;
+    const point = courtPoint(event);
+    const moved = Math.hypot(point.x - start.x, point.y - start.y);
+    if (moved < 16) {
+      cancelAim();
+      return;
+    }
+    releaseShot(placeBall(point));
+  }
+
+  function onPointerCancel(event: PointerEvent<SVGSVGElement>) {
+    if (!drag.current || drag.current.id !== event.pointerId) return;
+    cancelAim();
+  }
+
+  const seated = flash === "make";
+  const inHoop =
+    !seated &&
+    ball.y > RIM_Y - 18 &&
+    ball.y < RIM_Y + 28 &&
+    Math.abs(ball.x - shownHoop) < 30;
+  const ballScale = inHoop ? 0.94 : 1;
+  const hint = aiming
+    ? "Let go to shoot."
+    : flash === "make"
+      ? `${makes} of 3 in.`
+      : flash === "miss"
+        ? "Wide. Pull straight back for the next one."
+        : "Pull the ball back, then let go.";
+
+  const ballMark = (
+    <g
+      className="guest-ball"
+      transform={`translate(${ball.x} ${ball.y}) scale(${ballScale})`}
+      style={{ cursor: flash ? "default" : "grab" }}
+    >
+      <BasketballMark spin={spin} />
+    </g>
+  );
 
   return (
     <div className="relative pt-2">
@@ -559,59 +962,122 @@ function ShotsGame({ onDone }: { onDone: (line: string) => void }) {
         Three shots
       </h2>
       <p className="mt-2 text-sm text-[var(--garden-ink)]/65">
-        Shot {shot} of 3 · {makes} made. Tap Shoot when the ball is under the
-        hoop.
+        Shot {shot} of 3 · {makes} made. {hint}
       </p>
-      <div className="guest-court relative mt-4 h-60 overflow-hidden rounded-2xl">
-        <div className="guest-backboard absolute left-1/2 top-4 h-[4.4rem] w-[6.4rem] -translate-x-1/2 rounded-md border-[3px] border-[var(--garden-deep)] bg-white">
-          <span className="absolute inset-x-5 bottom-2 top-4 rounded-sm border-2 border-[var(--garden-gold)]/80" />
-        </div>
-        <div
-          className={cn(
-            "guest-rim absolute left-1/2 top-[4.55rem] h-3 w-12 -translate-x-1/2 rounded-full border-[3px] border-[var(--garden-gold)]",
-            swish ? "guest-hoop-swish" : "",
-          )}
-        />
-        <div
-          className={cn(
-            "guest-net absolute left-1/2 top-[5.15rem] h-10 w-11 -translate-x-1/2",
-            swish ? "guest-net-swish" : "",
-          )}
-          aria-hidden
-        />
-        <div
-          className="guest-ball-track absolute bottom-8 h-11 w-11"
-          style={{
-            left: `${trackLeft}%`,
-            transition:
-              flash && !reduceMotion
-                ? "left 680ms cubic-bezier(0.2, 0.72, 0.2, 1)"
-                : undefined,
-          }}
+      <div className="guest-court relative mt-4 overflow-hidden rounded-[1.35rem]">
+        <svg
+          ref={courtRef}
+          viewBox={`0 0 ${COURT_W} ${COURT_H}`}
+          className="guest-court-svg"
+          role="application"
+          aria-label="Basketball court. Pull the ball back, then let go to shoot."
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerCancel}
+          onLostPointerCapture={onPointerCancel}
         >
-          <div
-            className={cn(
-              "guest-ball h-11 w-11 rounded-full",
-              flash ? "" : "guest-ball-idle",
-              flash === "make" ? "guest-shot-make" : "",
-              flash === "miss" ? "guest-shot-miss" : "",
-            )}
-            style={{ backgroundColor: "#d9782a" }}
-          >
-            <span className="absolute inset-x-2 top-1/2 h-px -translate-y-1/2 bg-[#8a4312]/55" />
-            <span className="absolute inset-y-2 left-1/2 w-px -translate-x-1/2 bg-[#8a4312]/55" />
-          </div>
-        </div>
+          <defs>
+            <radialGradient id="guest-ball-shade" cx="32%" cy="28%" r="74%">
+              <stop offset="0%" stopColor="#f6b15c" />
+              <stop offset="48%" stopColor="#e88432" />
+              <stop offset="100%" stopColor="#c45314" />
+            </radialGradient>
+            <linearGradient id="guest-board-shade" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#ffffff" />
+              <stop offset="100%" stopColor="#eef3f8" />
+            </linearGradient>
+            <linearGradient id="guest-court-fill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#d8e1ea" />
+              <stop offset="58%" stopColor="#c9d4de" />
+              <stop offset="100%" stopColor="#c2ced8" />
+            </linearGradient>
+            <linearGradient id="guest-court-floor" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#d3dce5" />
+              <stop offset="100%" stopColor="#bcc8d3" />
+            </linearGradient>
+          </defs>
+          <CourtRoom />
+          <rect
+            x={shownHoop - 78}
+            y="20"
+            width="156"
+            height="90"
+            rx="16"
+            fill="url(#guest-board-shade)"
+          />
+          <rect
+            x={shownHoop - 27}
+            y="38"
+            width="54"
+            height="40"
+            rx="2"
+            fill="none"
+            stroke="#e23a3a"
+            strokeWidth="3.2"
+          />
+          {inHoop ? null : (
+            <ellipse
+              cx={ball.x}
+              cy={Math.min(COURT_H - 18, ball.y + BALL_R + 12)}
+              rx={Math.max(16, 28 - Math.max(0, REST_Y - ball.y) * 0.03)}
+              ry="6"
+              fill="rgba(52, 66, 82, 0.24)"
+            />
+          )}
+          <path
+            d={`M${shownHoop - 34} ${RIM_Y} A 34 8 0 0 1 ${shownHoop + 34} ${RIM_Y}`}
+            fill="none"
+            stroke="#b92f2f"
+            strokeWidth="4.2"
+            strokeLinecap="round"
+          />
+          {inHoop ? ballMark : null}
+          <HoopNet hoopX={shownHoop} swish={swish} />
+          {inHoop || seated ? null : ballMark}
+          <ellipse
+            className={cn("guest-rim", swish ? "guest-hoop-swish" : "")}
+            cx={shownHoop}
+            cy={RIM_Y}
+            rx="35"
+            ry="9.5"
+            fill="none"
+            stroke="#e23a3a"
+            strokeWidth="5.6"
+          />
+          {[-26, -13, 0, 13, 26].map((dx) => (
+            <path
+              key={dx}
+              d={`M${shownHoop + dx - 3} ${RIM_Y + 2} Q ${shownHoop + dx} ${RIM_Y + 11} ${shownHoop + dx + 3} ${RIM_Y + 2}`}
+              fill="none"
+              stroke="#f7fbff"
+              strokeWidth="1.7"
+            />
+          ))}
+          {aiming
+            ? dots.map((point, index) => (
+                <circle
+                  key={`${point.x}-${point.y}-${index}`}
+                  cx={point.x}
+                  cy={point.y}
+                  r={index === dots.length - 1 ? 3.1 : 2.3}
+                  fill="#1a2230"
+                  opacity={0.78}
+                />
+              ))
+            : null}
+          {seated ? ballMark : null}
+        </svg>
         {flash ? (
-          <p className="guest-prize-pop absolute inset-x-0 top-[9.4rem] text-center text-base font-semibold text-[var(--garden-deep)]">
+          <p className="guest-prize-pop pointer-events-none absolute inset-x-0 bottom-3 z-[4] text-center text-base font-semibold text-[var(--garden-deep)]">
             {flash === "make" ? "Swish" : "Wide"}
           </p>
         ) : null}
       </div>
       <button
         type="button"
-        onClick={shoot}
-        disabled={!!flash}
+        onClick={shootStraight}
+        disabled={!!flash || aiming}
         className="mt-4 flex min-h-12 w-full items-center justify-center rounded-xl bg-[var(--garden-deep)] text-sm font-semibold text-white disabled:opacity-60"
       >
         Shoot
