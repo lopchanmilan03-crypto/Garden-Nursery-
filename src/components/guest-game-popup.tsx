@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 type GameId = "cups" | "shots" | "wheel";
@@ -139,7 +139,7 @@ export function GuestGamePopup({ onClose }: { onClose: () => void }) {
       aria-modal="true"
       aria-labelledby="guest-game-title"
     >
-      <div className="guest-popup-card relative w-full max-w-md overflow-hidden rounded-[1.6rem] bg-[#f7faf7] shadow-[0_18px_50px_rgba(15,46,31,0.28)] ring-1 ring-[var(--garden-leaf)]/15">
+      <div className="guest-popup-card relative max-h-[calc(100dvh-1.5rem)] w-full max-w-md overflow-y-auto overflow-x-hidden rounded-[1.6rem] bg-[#f7faf7] shadow-[0_18px_50px_rgba(15,46,31,0.28)] ring-1 ring-[var(--garden-leaf)]/15">
         <div className="guest-marquee" aria-hidden>
           {Array.from({ length: 9 }, (_, i) => (
             <span key={i} style={{ animationDelay: `${i * 90}ms` }} />
@@ -298,6 +298,29 @@ function slotLeft(slot: number) {
   return `${6 + slot * 31}%`;
 }
 
+function wheelSlicePath(index: number, total: number) {
+  const slice = (Math.PI * 2) / total;
+  const start = index * slice - Math.PI / 2;
+  const end = start + slice;
+  const cx = 120;
+  const cy = 120;
+  const r = 108;
+  const x1 = cx + r * Math.cos(start);
+  const y1 = cy + r * Math.sin(start);
+  const x2 = cx + r * Math.cos(end);
+  const y2 = cy + r * Math.sin(end);
+  return `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 0 1 ${x2} ${y2} Z`;
+}
+
+function wheelLabelPoint(index: number, total: number) {
+  const slice = (Math.PI * 2) / total;
+  const angle = index * slice + slice / 2 - Math.PI / 2;
+  return {
+    x: 120 + 68 * Math.cos(angle),
+    y: 120 + 68 * Math.sin(angle),
+  };
+}
+
 function CupsGame({ onDone }: { onDone: (line: string) => void }) {
   const [prizeSlot, setPrizeSlot] = useState(1);
   const [order, setOrder] = useState([0, 1, 2]);
@@ -446,14 +469,9 @@ function CupsGame({ onDone }: { onDone: (line: string) => void }) {
                   )}
                 >
                   <span className="guest-cup-shadow" aria-hidden />
-                  <span className="absolute inset-x-0 top-0 h-3.5 rounded-full bg-[#4d8d63] shadow-[inset_0_-2px_0_rgba(15,46,31,0.2)]" />
-                  <span
-                    className="absolute inset-x-[5%] top-2.5 bottom-0 bg-[linear-gradient(180deg,#4a8a5c_0%,#1c4630_100%)] shadow-[0_14px_18px_rgba(15,46,31,0.24)]"
-                    style={{
-                      clipPath: "polygon(0 0, 100% 0, 86% 100%, 14% 100%)",
-                    }}
-                  />
-                  <span className="absolute left-[22%] top-6 h-11 w-1.5 rounded-full bg-white/30" />
+                  <span className="guest-cup-lid" />
+                  <span className="guest-cup-body-fill" />
+                  <span className="guest-cup-shine" />
                 </span>
               </span>
             </button>
@@ -578,6 +596,7 @@ function ShotsGame({ onDone }: { onDone: (line: string) => void }) {
               flash === "make" ? "guest-shot-make" : "",
               flash === "miss" ? "guest-shot-miss" : "",
             )}
+            style={{ backgroundColor: "#d9782a" }}
           >
             <span className="absolute inset-x-2 top-1/2 h-px -translate-y-1/2 bg-[#8a4312]/55" />
             <span className="absolute inset-y-2 left-1/2 w-px -translate-x-1/2 bg-[#8a4312]/55" />
@@ -611,14 +630,6 @@ function WheelGame({ onDone }: { onDone: (line: string) => void }) {
   const landTimer = useRef<number | null>(null);
   const doneTimer = useRef<number | null>(null);
   const reduceMotion = usePrefersReducedMotion();
-
-  const gradient = useMemo(() => {
-    return WHEEL_SLICES.map((_, i) => {
-      const start = i * slice;
-      const end = (i + 1) * slice;
-      return `${WHEEL_COLORS[i]} ${start}deg ${end}deg`;
-    }).join(", ");
-  }, [slice]);
 
   useEffect(() => {
     return () => {
@@ -666,63 +677,86 @@ function WheelGame({ onDone }: { onDone: (line: string) => void }) {
       <p className="mt-2 text-sm text-[var(--garden-ink)]/65">
         Every slice is a preview cafe perk, not a discount.
       </p>
-      <div className="relative mx-auto mt-3 h-64 w-60">
+      <div
+        className="relative mx-auto mt-3"
+        style={{ width: "15rem", height: "16.4rem" }}
+      >
         <div
           key={tick}
-          className={cn(
-            "absolute left-1/2 top-0 z-20 h-0 w-0 border-x-[12px] border-t-[20px] border-x-transparent border-t-[var(--garden-gold)]",
-            spinning ? "guest-wheel-tick" : "-translate-x-1/2",
-          )}
+          className={cn("guest-wheel-pointer", spinning ? "guest-wheel-tick" : "")}
         />
-        <div className="guest-wheel-lights absolute left-1/2 top-5 h-[13.6rem] w-[13.6rem] -translate-x-1/2" aria-hidden>
-          {Array.from({ length: 12 }, (_, i) => (
-            <span
-              key={i}
-              className={cn("guest-wheel-bulb", spinning && "is-spinning")}
-              style={
-                {
-                  "--bulb": `${i * 30}deg`,
-                  animationDelay: `${i * 70}ms`,
-                } as CSSProperties
-              }
-            />
-          ))}
-        </div>
-        <div
-          className="absolute left-1/2 top-6 h-[12.7rem] w-[12.7rem] rounded-full shadow-[0_12px_24px_rgba(15,46,31,0.2)] ring-[8px] ring-[var(--garden-deep)]"
-          style={{
-            background: `conic-gradient(${gradient})`,
-            transform: `translateX(-50%) rotate(${rotation}deg)`,
-            transition: spinning && !reduceMotion ? spinEase : undefined,
-          }}
+        <svg
+          viewBox="0 0 240 250"
+          width="240"
+          height="250"
+          className="guest-wheel-svg"
+          role="img"
+          aria-label="Prize wheel"
+          style={{ display: "block", width: "15rem", height: "15.625rem", margin: "0.7rem auto 0" }}
         >
-          {WHEEL_SLICES.map((label, i) => {
-            const angle = i * slice + slice / 2;
-            const dark =
-              WHEEL_COLORS[i] !== "#d7e6db" && WHEEL_COLORS[i] !== "#c9a24a";
+          <g
+            style={{
+              transform: `rotate(${rotation}deg)`,
+              transformOrigin: "120px 120px",
+              transition: spinning && !reduceMotion ? spinEase : undefined,
+            }}
+          >
+            {WHEEL_SLICES.map((label, i) => {
+              const point = wheelLabelPoint(i, WHEEL_SLICES.length);
+              const dark =
+                WHEEL_COLORS[i] !== "#d7e6db" && WHEEL_COLORS[i] !== "#c9a24a";
+              return (
+                <g key={label}>
+                  <path d={wheelSlicePath(i, WHEEL_SLICES.length)} fill={WHEEL_COLORS[i]} />
+                  <text
+                    x={point.x}
+                    y={point.y}
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                    fill={dark ? "#ffffff" : "#0f2e1f"}
+                    fontSize="11"
+                    fontWeight="700"
+                    transform={
+                      spinning
+                        ? undefined
+                        : `rotate(${-rotation} ${point.x} ${point.y})`
+                    }
+                  >
+                    {label}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+          <circle cx="120" cy="120" r="104" fill="none" stroke="#0f2e1f" strokeWidth="10" />
+          {Array.from({ length: 12 }, (_, i) => {
+            const angle = (i * 30 * Math.PI) / 180 - Math.PI / 2;
             return (
-              <span
-                key={label}
-                className={cn(
-                  "absolute left-1/2 top-1/2 w-[4.4rem] text-center text-[10px] font-semibold leading-tight",
-                  dark ? "text-white" : "text-[var(--garden-deep)]",
-                )}
-                style={{
-                  transform: `translate(-50%, -50%) rotate(${angle}deg) translateY(-3.7rem) rotate(${-angle - rotation}deg)`,
-                  transition: spinning && !reduceMotion ? spinEase : undefined,
-                }}
-              >
-                {label}
-              </span>
+              <circle
+                key={i}
+                cx={120 + 104 * Math.cos(angle)}
+                cy={120 + 104 * Math.sin(angle)}
+                r="4.5"
+                fill="#c9a24a"
+              />
             );
           })}
-        </div>
-        <div className="absolute left-1/2 top-[6.85rem] z-10 flex h-12 w-12 -translate-x-1/2 items-center justify-center rounded-full bg-white text-xs font-semibold text-[var(--garden-deep)] shadow ring-2 ring-[var(--garden-gold)]">
-          Go
-        </div>
-        <div className="absolute bottom-1 left-1/2 h-8 w-[4.4rem] -translate-x-1/2 rounded-b-lg bg-[var(--garden-deep)]" />
-        <div className="absolute bottom-0 left-[27%] h-11 w-2 origin-bottom rotate-[18deg] rounded-full bg-[var(--garden-deep)]" />
-        <div className="absolute bottom-0 right-[27%] h-11 w-2 origin-bottom -rotate-[18deg] rounded-full bg-[var(--garden-deep)]" />
+          <circle cx="120" cy="120" r="22" fill="#ffffff" stroke="#c9a24a" strokeWidth="3" />
+          <text
+            x="120"
+            y="121"
+            textAnchor="middle"
+            dominantBaseline="middle"
+            fill="#0f2e1f"
+            fontSize="12"
+            fontWeight="700"
+          >
+            Go
+          </text>
+          <path d="M78 214 H162 L154 236 H86 Z" fill="#0f2e1f" />
+          <path d="M92 236 L78 248" stroke="#0f2e1f" strokeWidth="7" strokeLinecap="round" />
+          <path d="M148 236 L162 248" stroke="#0f2e1f" strokeWidth="7" strokeLinecap="round" />
+        </svg>
       </div>
       <p className="mt-1 text-center text-sm font-semibold text-[var(--garden-deep)]">
         {landed ? `Landed on ${landed}` : spinning ? "Watch it spin" : "Tap spin"}
