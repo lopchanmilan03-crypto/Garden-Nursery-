@@ -98,10 +98,10 @@ export function GuestGamePopup({ onClose }: { onClose: () => void }) {
   const [resultLine, setResultLine] = useState("");
   const [contact, setContact] = useState("");
   const [contactError, setContactError] = useState("");
-  const cardRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    cardRef.current?.focus();
+    closeRef.current?.focus();
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") onClose();
     }
@@ -139,17 +139,14 @@ export function GuestGamePopup({ onClose }: { onClose: () => void }) {
       aria-modal="true"
       aria-labelledby="guest-game-title"
     >
-      <div
-        ref={cardRef}
-        tabIndex={-1}
-        className="guest-popup-card relative w-full max-w-md overflow-hidden rounded-[1.6rem] bg-[#f7faf7] shadow-[0_18px_50px_rgba(15,46,31,0.28)] ring-1 ring-[var(--garden-leaf)]/15 outline-none"
-      >
+      <div className="guest-popup-card relative w-full max-w-md overflow-hidden rounded-[1.6rem] bg-[#f7faf7] shadow-[0_18px_50px_rgba(15,46,31,0.28)] ring-1 ring-[var(--garden-leaf)]/15">
         <div className="guest-marquee" aria-hidden>
           {Array.from({ length: 9 }, (_, i) => (
             <span key={i} style={{ animationDelay: `${i * 90}ms` }} />
           ))}
         </div>
         <button
+          ref={closeRef}
           type="button"
           onClick={onClose}
           className="absolute right-3 top-4 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-lg text-[var(--garden-deep)] ring-1 ring-[var(--garden-leaf)]/15"
@@ -310,6 +307,7 @@ function CupsGame({ onDone }: { onDone: (line: string) => void }) {
   const [celebrate, setCelebrate] = useState(false);
   const timers = useRef<number[]>([]);
   const picking = useRef(false);
+  const reduceMotion = usePrefersReducedMotion();
 
   function later(fn: () => void, ms: number) {
     timers.current.push(window.setTimeout(fn, ms));
@@ -429,7 +427,7 @@ function CupsGame({ onDone }: { onDone: (line: string) => void }) {
               className="absolute bottom-3 flex h-[9.5rem] w-[28%] items-end justify-center disabled:opacity-100"
               style={{
                 left: slotLeft(slot),
-                transition: prefersReducedMotion()
+                transition: reduceMotion
                   ? undefined
                   : "left 420ms cubic-bezier(0.22, 0.8, 0.28, 1)",
                 zIndex: phase === "shuffle" ? 2 + (cupId % 2) : isLifted ? 3 : 1,
