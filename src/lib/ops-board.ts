@@ -1,5 +1,6 @@
 // server-only — shared cafe ops snapshot in Postgres / PGlite
 import { createSeedState, type OpsState } from "@/lib/demo-data";
+import { applyAutoClose } from "@/lib/business-day";
 import { sql } from "@/lib/db";
 import {
   OPS_BOARD_ID,
@@ -31,7 +32,21 @@ export type OpsBoardLoad = {
   seeded: boolean;
 };
 
+// Archive sales and advance the day in one versioned write, before role
+// projection. A floor device must never prune orders without saving history.
 export async function loadOpsBoard(): Promise<OpsBoardLoad> {
+  let board = await readBoard();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const next = applyAutoClose(board.state);
+    if (next === board.state) return board;
+    const result = await saveOpsBoard(toSharedOpsState(next), board.version);
+    board = { state: result.state, version: result.version, seeded: false };
+    if (result.ok) return board;
+  }
+  throw new Error("Could not advance business day");
+}
+
+async function readBoard(): Promise<OpsBoardLoad> {
   const existing = await sql<BoardRow>(
     "select state, version from ops_board where id = $1",
     [OPS_BOARD_ID],
@@ -122,7 +137,7 @@ export async function saveOpsBoard(
   }
 
   // Ensure a row exists, then report conflict with current snapshot.
-  const current = await loadOpsBoard();
+  const current = await readBoard();
   return {
     ok: false,
     conflict: true,

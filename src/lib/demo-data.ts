@@ -2495,6 +2495,7 @@ export function createCostingForNewDish(item: MenuItem): {
 }
 
 export function createSeedState(): OpsState {
+  const today = kathmanduDate();
   const menuItems = withSeedRecipes(structuredClone(seedMenuItems));
   return {
     menuItems,
@@ -2506,14 +2507,14 @@ export function createSeedState(): OpsState {
     expenses: syncOverheadExpenses(
       structuredClone(seedExpenses),
       seedMonthlyOverheads,
-      OPS_TODAY,
+      today,
       seedCostTargets.shopName,
     ),
     vendors: structuredClone(seedVendors),
     staff: structuredClone(seedStaff),
     loginPeople: structuredClone(seedLoginPeople),
     attendance: structuredClone(seedAttendance),
-    dayClose: buildSeedDayClose(),
+    dayClose: freshDayClose(today),
     dayHistory: structuredClone(seedDayHistory),
     monthly: structuredClone(seedMonthly),
     ingredientPacks: structuredClone(seedIngredientPacks),
@@ -2522,7 +2523,7 @@ export function createSeedState(): OpsState {
     costTargets: normalizeCostTargets(
       { ...seedCostTargets },
       seedDayHistory,
-      OPS_TODAY,
+      today,
     ),
     role: "owner",
     waiterName: "Sita Gurung",
