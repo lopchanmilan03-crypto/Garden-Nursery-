@@ -108,7 +108,7 @@ export async function PUT(request: Request) {
     const incoming = toSharedOpsState(obj.state);
     // Load current row so non-owner writes cannot invent owner-only fields.
     const current = await loadOpsBoard();
-    if (current.version !== version) {
+    if (current.version !== version || incoming.dayClose?.date !== current.state.dayClose.date) {
       return NextResponse.json(
         {
           error: "Conflict",

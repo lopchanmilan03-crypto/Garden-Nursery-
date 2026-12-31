@@ -165,7 +165,7 @@ function EmployeeInner() {
     });
   }
 
-  function sendOrder() {
+  async function sendOrder() {
     if (!lines.length) return;
     const seat =
       tableId === "walk-in"
@@ -176,7 +176,7 @@ function EmployeeInner() {
       return;
     }
     const tableCode = seat ? seat.label.split(" · ")[0] : null;
-    const id = placeWaiterOrder({
+    const id = await placeWaiterOrder({
       table: tableCode,
       type: "dine-in",
       guest: tableCode ? `Table · ${tableCode}` : "Walk-in",
@@ -190,7 +190,7 @@ function EmployeeInner() {
       waiter: state.session?.displayName,
     });
     if (!id) {
-      setFixNote("Could not send — table may already be busy");
+      setFixNote("Order not confirmed. Check the kitchen board before resending.");
       return;
     }
     const draft = {
@@ -650,9 +650,9 @@ function EmployeeInner() {
                   />
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       if (!orderId) return;
-                      settleBill(orderId, payMethod, 0);
+                      if (!(await settleBill(orderId, payMethod, 0))) return;
                       setPaid(true);
                     }}
                     className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-gold)] text-base font-semibold text-[var(--garden-deep)]"
@@ -901,8 +901,8 @@ function EmployeeInner() {
                         <button
                           type="button"
                           className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-gold)] text-base font-semibold text-[var(--garden-deep)]"
-                          onClick={() => {
-                            settleBill(order.id, payMethod, 0);
+                          onClick={async () => {
+                            if (!(await settleBill(order.id, payMethod, 0))) return;
                             setPayFor(null);
                             setReceipt({
                               orderId: order.id,

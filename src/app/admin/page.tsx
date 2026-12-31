@@ -662,8 +662,8 @@ function AdminInner() {
                         <button
                           type="button"
                           className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--garden-gold)] text-base font-semibold text-[var(--garden-deep)]"
-                          onClick={() => {
-                            settleBill(order.id, payMethod, 0);
+                          onClick={async () => {
+                            if (!(await settleBill(order.id, payMethod, 0))) return;
                             setPayFor(null);
                             setReceipt({
                               orderId: order.id,

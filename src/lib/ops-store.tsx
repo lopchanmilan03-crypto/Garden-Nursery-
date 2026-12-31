@@ -22,6 +22,7 @@ import {
   expenseHotspots,
   minutesBetween,
   monthlyTargetProgress,
+  orderBillBreakdown,
   orderPayableTotal,
   orderSubtotal,
   overheadSummary,
@@ -55,21 +56,13 @@ import {
   createCostingForNewDish,
   dailyOverheadShare,
   estimateMonthlyDishVolume,
-  freshDayClose,
   isOverheadExpenseId,
-  kathmanduDate,
-  kathmanduHour,
   kathmanduTime,
-  monthKeyFromDate,
   normalizeCostTargets,
   overheadLineAmount,
   normalizePayMethod,
   SEED_ESEWA_QR,
-  pruneBumpedKitchenTickets,
-  pruneSettledOrders,
-  releaseTablesForOrders,
   removeClosedDayFromCostTargets,
-  rollCostTargetsToDate,
   syncOverheadExpenses,
   upsertDayHistory,
   syncCurrentMonthTarget,
@@ -370,10 +363,10 @@ type OpsContextValue = {
   updateVendor: (id: string, patch: Partial<Vendor>) => void;
   addVendor: (vendor: Vendor) => void;
   payVendorDues: (id: string, amount?: number) => void;
-  placeWaiterOrder: (input: PlaceOrderInput) => string;
-  placeGuestOrder: (input: PlaceOrderInput) => string;
+  placeWaiterOrder: (input: PlaceOrderInput) => Promise<string>;
+  placeGuestOrder: (input: PlaceOrderInput) => Promise<string>;
   bumpKitchenTicket: (id: string, status: KitchenTicket["status"]) => void;
-  settleBill: (orderId: string, method: PayMethod, tip?: number) => void;
+  settleBill: (orderId: string, method: PayMethod, tip?: number) => Promise<boolean>;
   applyDiscount: (orderId: string, discountPct: number) => void;
   voidOrder: (orderId: string, reason: string) => void;
   voidLine: (orderId: string, lineIndex: number, reason: string) => void;
@@ -825,12 +818,13 @@ async function putSharedBoard(
   state: OpsState,
   version: number,
 ): Promise<
-  | { ok: true; version: number }
+  | { ok: true; version: number; state: SharedOpsState }
   | { ok: false; conflict?: { state: SharedOpsState; version: number } }
 > {
   try {
     const res = await fetch("/api/ops", {
       method: "PUT",
+      signal: AbortSignal.timeout(15000),
       headers: { "content-type": "application/json" },
       credentials: "same-origin",
       body: JSON.stringify({
@@ -853,13 +847,26 @@ async function putSharedBoard(
       return { ok: false };
     }
     if (!res.ok) return { ok: false };
-    const body = (await res.json()) as { version?: unknown };
+    const body = (await res.json()) as { version?: unknown; state?: SharedOpsState };
     const nextVersion = Number(body.version);
-    if (!Number.isFinite(nextVersion)) return { ok: false };
-    return { ok: true, version: nextVersion };
+    if (!body.state || !Number.isFinite(nextVersion) || nextVersion <= version) return { ok: false };
+    return { ok: true, version: nextVersion, state: body.state };
   } catch {
     return { ok: false };
   }
+}
+
+// A retry can accept a kitchen status change, but must not charge a different
+// bill from the one the cashier reviewed.
+function sameBill(before: OpsState, after: OpsState, orderId: string) {
+  const snapshot = (s: OpsState) => {
+    const order = s.orders.find(o => o.id === orderId);
+    return order && JSON.stringify([
+      orderBillBreakdown(order, s.menuItems, s.settings),
+      order.splits,
+    ]);
+  };
+  return before === after || snapshot(before) === snapshot(after);
 }
 
 export function OpsProvider({ children }: { children: ReactNode }) {
@@ -876,6 +883,9 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   const serverSyncedRef = useRef(false);
   /** Last shared JSON we pulled or successfully pushed (skip echo writes). */
   const lastSharedJsonRef = useRef("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const transactionRef = useRef(false);
   const serverPushInFlightRef = useRef(false);
   /** Coalesce pushes that arrive while a PUT is in flight. */
   const pendingServerPushRef = useRef(false);
@@ -912,7 +922,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   );
 
   const pushSharedBoardNow = useCallback(async () => {
-    if (!readyRef.current || !serverSyncedRef.current) return;
+    if (!readyRef.current || !serverSyncedRef.current || transactionRef.current) return;
     if (!stateRef.current.session) return;
     if (serverPushInFlightRef.current) {
       pendingServerPushRef.current = true;
@@ -930,8 +940,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         boardVersionRef.current = result.version;
         lastSharedJsonRef.current = sharedJson;
       } else if (result.conflict) {
-        // Prefer not to clobber local unsynced edits: retry once on next tick
-        // after adopting only when we had no local drift beyond the conflict base.
+        setSaveError("Another device updated the board. Check your changes and try again.");
         adoptSharedBoard(result.conflict.state, result.conflict.version);
         pendingServerPushRef.current = false;
       }
@@ -1010,38 +1019,9 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       } catch {
         /* ignore */
       }
-      // keepalive so last kitchen/stock edits can still reach Postgres on hide.
-      if (
-        !serverSyncedRef.current ||
-        !stateRef.current.session ||
-        !hasUnsyncedSharedEdits()
-      ) {
-        return;
-      }
-      try {
-        void fetch("/api/ops", {
-          method: "PUT",
-          headers: { "content-type": "application/json" },
-          credentials: "same-origin",
-          keepalive: true,
-          body: JSON.stringify({
-            version: boardVersionRef.current,
-            state: toSharedOpsState(stateRef.current),
-          }),
-        }).then(async (res) => {
-          if (!res.ok) return;
-          const body = (await res.json()) as { version?: unknown };
-          const nextVersion = Number(body.version);
-          if (Number.isFinite(nextVersion)) {
-            boardVersionRef.current = nextVersion;
-            lastSharedJsonRef.current = JSON.stringify(
-              toSharedOpsState(stateRef.current),
-            );
-          }
-        });
-      } catch {
-        /* best-effort */
-      }
+      // Use the same writer so a delayed pagehide response cannot roll
+      // the version back or acknowledge an unrelated pending transaction.
+      void pushSharedBoardNow();
     }
     function onVisibility() {
       if (document.visibilityState === "hidden") flush();
@@ -1055,13 +1035,17 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", onVisibility);
       flush();
     };
-  }, [hasUnsyncedSharedEdits]);
+  }, [pushSharedBoardNow]);
 
   useEffect(() => {
     function onStorage(e: StorageEvent) {
       if (e.key !== STORAGE_KEY || !e.newValue) return;
       try {
-        commitState(mergeState(JSON.parse(e.newValue) as Partial<OpsState>));
+        const incoming = JSON.parse(e.newValue) as Partial<OpsState>;
+        // Concurrent tabs must reconcile edits through the versioned board.
+        if (stateRef.current.session?.staffId &&
+            incoming.session?.staffId === stateRef.current.session.staffId) return;
+        commitState(mergeState(incoming));
       } catch {
         /* ignore */
       }
@@ -1070,11 +1054,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("storage", onStorage);
   }, [commitState]);
 
-  /**
-   * After passcode login: hydrate from shared Postgres so Owner/Staff/Kitchen
-   * phones share one board. Empty DB seeds demo data; first device can push
-   * its localStorage board when the server was just seeded.
-   */
+  // Always hydrate from the authoritative board, including its business day.
   useEffect(() => {
     if (!ready || !state.session) {
       serverSyncedRef.current = false;
@@ -1082,19 +1062,11 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     }
 
     let cancelled = false;
+    serverSyncedRef.current = false;
 
     async function syncFromServer() {
       const board = await fetchSharedBoard();
-      if (cancelled || !board) return;
-
-      if (board.seeded) {
-        // Fresh DB — keep this device's local board and publish it.
-        boardVersionRef.current = board.version;
-        lastSharedJsonRef.current = JSON.stringify(board.state);
-        serverSyncedRef.current = true;
-        await pushSharedBoardNow();
-        return;
-      }
+      if (cancelled || !board || serverSyncedRef.current) return;
 
       adoptSharedBoard(board.state, board.version);
       serverSyncedRef.current = true;
@@ -1103,8 +1075,12 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     void syncFromServer();
 
     const pollId = window.setInterval(() => {
-      if (cancelled || !serverSyncedRef.current) return;
-      if (serverPushInFlightRef.current) return;
+      if (cancelled) return;
+      if (!serverSyncedRef.current) {
+        void syncFromServer();
+        return;
+      }
+      if (serverPushInFlightRef.current || transactionRef.current) return;
       void (async () => {
         // Dirty local board: push first instead of clobbering kitchen/stock edits.
         if (hasUnsyncedSharedEdits()) {
@@ -1113,6 +1089,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         }
         const board = await fetchSharedBoard();
         if (cancelled || !board) return;
+        if (transactionRef.current || serverPushInFlightRef.current || hasUnsyncedSharedEdits()) return;
         if (board.version <= boardVersionRef.current) return;
         adoptSharedBoard(board.state, board.version);
       })();
@@ -1129,137 +1106,6 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     pushSharedBoardNow,
     hasUnsyncedSharedEdits,
   ]);
-
-  /** Auto day-close + roll forward in Asia/Kathmandu. */
-  useEffect(() => {
-    if (!ready) return;
-
-    function applyAutoClose(prev: OpsState): OpsState {
-      const today = kathmanduDate();
-      const hour = kathmanduHour();
-      const closingHour = prev.settings.dayClosingHour ?? 0;
-      let next = prev;
-
-      // Past calendar day still open → snapshot, fold month sales, prune, roll
-      if (next.dayClose.date < today && !next.dayClose.closed) {
-        const record = buildDayRecord(next, {
-          auto: true,
-          closedAt: "23:59",
-        });
-        const withClose = {
-          ...next,
-          dayHistory: upsertDayHistory(next.dayHistory, record),
-          costTargets: applyClosedDayToCostTargets(
-            next.costTargets,
-            record.date,
-            record.sales,
-          ),
-        };
-        {
-          const orders = pruneSettledOrders(withClose.orders);
-          next = {
-            ...withClose,
-            orders,
-            tables: releaseTablesForOrders(withClose.tables, orders),
-            kitchenTickets: pruneBumpedKitchenTickets(
-              withClose.kitchenTickets,
-              orders,
-            ),
-            costTargets: rollCostTargetsToDate(withClose.costTargets, today),
-            dayClose: freshDayClose(today),
-          };
-        }
-      } else if (next.dayClose.date < today && next.dayClose.closed) {
-        // Already closed earlier — fold if month actual lags dayHistory, then roll.
-        const existing = next.dayHistory.find(
-          (h) => h.date === next.dayClose.date,
-        );
-        let costTargets = next.costTargets;
-        if (existing) {
-          const monthKey = monthKeyFromDate(existing.date);
-          const monthActual =
-            costTargets.salesMonthHistory?.find((m) => m.monthKey === monthKey)
-              ?.actual ?? costTargets.mtdSalesSeed;
-          const historySum = next.dayHistory
-            .filter((h) => monthKeyFromDate(h.date) === monthKey)
-            .reduce((s, h) => s + h.sales, 0);
-          if (monthActual + 0.001 < historySum) {
-            costTargets = normalizeCostTargets(
-              costTargets,
-              next.dayHistory,
-              next.dayClose.date,
-            );
-          }
-        }
-        {
-          const orders = pruneSettledOrders(next.orders);
-          next = {
-            ...next,
-            orders,
-            tables: releaseTablesForOrders(next.tables, orders),
-            kitchenTickets: pruneBumpedKitchenTickets(
-              next.kitchenTickets,
-              orders,
-            ),
-            costTargets: rollCostTargetsToDate(costTargets, today),
-            dayClose: freshDayClose(today),
-          };
-        }
-      }
-
-      // Same day past closing hour → close (midnight = hour 0 next day handled above)
-      if (
-        next.dayClose.date === today &&
-        !next.dayClose.closed &&
-        closingHour > 0 &&
-        hour >= closingHour
-      ) {
-        const record = buildDayRecord(next, {
-          auto: true,
-          closedAt: kathmanduTime(),
-        });
-        next = {
-          ...next,
-          dayHistory: upsertDayHistory(next.dayHistory, record),
-          costTargets: applyClosedDayToCostTargets(
-            next.costTargets,
-            record.date,
-            record.sales,
-          ),
-          dayClose: {
-            ...next.dayClose,
-            cash: record.cash,
-            esewa: record.esewa,
-            khalti: record.khalti,
-            expenses: record.expenses,
-            closed: true,
-            closedAt: record.closedAt,
-            autoClosed: true,
-          },
-        };
-      }
-
-      return next;
-    }
-
-    setState((prev) => {
-      const next = applyAutoClose(prev);
-      if (next === prev) return prev;
-      stateRef.current = next;
-      return next;
-    });
-
-    const id = window.setInterval(() => {
-      setState((prev) => {
-        const next = applyAutoClose(prev);
-        if (next === prev) return prev;
-        stateRef.current = next;
-        return next;
-      });
-    }, 60_000);
-
-    return () => window.clearInterval(id);
-  }, [ready]);
 
   /**
    * Owner email alerts via Resend (no-op without RESEND_API_KEY / alert email).
@@ -2106,24 +1952,81 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     [patch],
   );
 
+  // Re-run only the requested operation on conflict. Never resend a stale
+  // snapshot over another device's work or retry an ambiguous network failure.
+  const transact = useCallback(async (
+    label: string,
+    change: (current: OpsState, original: OpsState) => OpsState,
+    confirmed: (saved: SharedOpsState) => boolean,
+  ): Promise<boolean> => {
+    if (transactionRef.current) return false;
+    transactionRef.current = true;
+    setSaving(true);
+    setSaveError("");
+    try {
+      const actor = stateRef.current.session?.staffId;
+      if (!actor || !serverSyncedRef.current || serverPushInFlightRef.current ||
+          hasUnsyncedSharedEdits()) {
+        setSaveError(label + " not submitted. Wait for sync, then try again.");
+        return false;
+      }
+      const original = stateRef.current;
+      let base = original;
+      let version = boardVersionRef.current;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const next = change(base, original);
+        if (next === base) {
+          setSaveError(label + " not saved. Check the latest order and table status.");
+          return false;
+        }
+        const result = await putSharedBoard(next, version);
+        if (stateRef.current.session?.staffId !== actor) return false;
+        if (result.ok) {
+          adoptSharedBoard(result.state, result.version);
+          if (confirmed(result.state)) return true;
+          break;
+        }
+        if (!result.conflict) break;
+        version = result.conflict.version;
+        adoptSharedBoard(result.conflict.state, version);
+        base = stateRef.current;
+      }
+      setSaveError(label + " not confirmed. Check the board before trying again.");
+      return false;
+    } catch {
+      setSaveError(label + " not confirmed. Check the board before trying again.");
+      return false;
+    } finally {
+      transactionRef.current = false;
+      setSaving(false);
+    }
+  }, [adoptSharedBoard, hasUnsyncedSharedEdits]);
+
   const placeOrder = useCallback(
-    (input: PlaceOrderInput) => {
-      const stamp = `${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
+    async (input: PlaceOrderInput) => {
+      // Keep receipt IDs compact even on LAN browsers without randomUUID.
+      const stamp = Array.from(crypto.getRandomValues(new Uint32Array(3)),
+        n => n.toString(36).padStart(7, "0")).join("");
       const orderId = `ord-${stamp}`;
       const ticketId = `kt-${stamp}`;
       const placedAt = nowTime();
       const items = input.lines.map((l) => `${l.name} ×${l.qty}`);
       const source = input.source ?? "waiter";
 
-      let placed = false;
-      patch((s) => {
+      const placed = await transact("Order", (s) => {
+        if (s.dayClose.closed || !input.lines.length) return s;
+        const total = input.lines.reduce((sum, line) => {
+          const item = s.menuItems.find(m => m.id === line.menuItemId);
+          return item ? sum + item.price * line.qty : NaN;
+        }, 0);
+        if (!Number.isFinite(total) || Math.abs(total - input.total) > 0.001) return s;
         // Block second send on a busy seat — otherwise orderId overwrite orphans the open bill.
         if (input.table) {
           const seat = s.tables.find((t) => {
             const short = t.label.split(" · ")[0];
             return short === input.table || t.id === input.table;
           });
-          if (seat && tableIsBusy(seat, s.orders)) return s;
+          if (!seat || tableIsBusy(seat, s.orders)) return s;
         }
         const ticket: KitchenTicket = {
           id: ticketId,
@@ -2161,17 +2064,17 @@ export function OpsProvider({ children }: { children: ReactNode }) {
           if (short !== input.table && t.id !== input.table) return t;
           return { ...t, status: "ordered" as const, orderId };
         });
-        placed = true;
         return {
           ...s,
           kitchenTickets: [ticket, ...s.kitchenTickets],
           orders: [order, ...s.orders],
           tables,
         };
-      });
+      }, (saved) => saved.orders.some(o => o.id === orderId) &&
+        saved.kitchenTickets.some(t => t.id === ticketId && t.orderId === orderId));
       return placed ? orderId : "";
     },
-    [patch],
+    [transact],
   );
 
   const placeWaiterOrder = useCallback(
@@ -2186,9 +2089,10 @@ export function OpsProvider({ children }: { children: ReactNode }) {
 
   const bumpKitchenTicket = useCallback(
     (id: string, status: KitchenTicket["status"]) =>
-      patch((s) => {
+      transact("Kitchen update", (s) => {
         const ticket = s.kitchenTickets.find((t) => t.id === id);
-        if (!ticket) return s;
+        const previous = { queued: null, preparing: "queued", ready: "preparing", bumped: "ready" };
+        if (!ticket || ticket.status !== previous[status]) return s;
         const linkedOrder = s.orders.find(
           (o) =>
             (ticket.orderId && o.id === ticket.orderId) ||
@@ -2239,7 +2143,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
               (!ticket.orderId &&
                 o.placedAt === ticket.placedAt &&
                 o.guest === ticket.guest);
-            if (!linked) return o;
+            if (!linked || o.status === "paid" || o.status === "cancelled") return o;
             return {
               ...o,
               status: map[status] ?? o.status,
@@ -2247,13 +2151,14 @@ export function OpsProvider({ children }: { children: ReactNode }) {
             };
           }),
         };
-      }),
-    [patch],
+      }, (saved) => saved.kitchenTickets.some(t => t.id === id && t.status === status)),
+    [transact],
   );
 
   const settleBill = useCallback(
     (orderId: string, method: PayMethod, tip = 0) =>
-      patch((s) => {
+      transact("Payment", (s, original) => {
+        if (!sameBill(original, s, orderId)) return s;
         const target = s.orders.find((o) => o.id === orderId);
         if (
           !target ||
@@ -2262,6 +2167,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         ) {
           return s;
         }
+        if (s.dayClose.closed) return s;
         const withTip = { ...target, tip };
         const payable = orderPayableTotal(withTip, s.menuItems, s.settings);
         // Split parts already taken — only book the remainder (no double-count).
@@ -2299,8 +2205,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
             : t,
         );
         return { ...s, orders, dayClose, tables };
-      }),
-    [patch],
+      }, (saved) => saved.orders.some(o => o.id === orderId && o.status === "paid" && o.payMethod === method)),
+    [transact],
   );
 
   const applyDiscount = useCallback(
@@ -2579,9 +2485,10 @@ export function OpsProvider({ children }: { children: ReactNode }) {
 
   const paySplitPart = useCallback(
     (orderId: string, splitId: string, method: PayMethod) =>
-      patch((s) => {
+      transact("Split payment", (s, original) => {
+        if (!sameBill(original, s, orderId)) return s;
         const order = s.orders.find((o) => o.id === orderId);
-        if (!order?.splits || order.status === "paid") return s;
+        if (s.dayClose.closed || !order?.splits || order.status === "paid" || order.status === "cancelled") return s;
         const part = order.splits.find((sp) => sp.id === splitId);
         if (!part || part.paid) return s;
         const splits = order.splits.map((sp) =>
@@ -2614,8 +2521,8 @@ export function OpsProvider({ children }: { children: ReactNode }) {
               : o,
           ),
         };
-      }),
-    [patch],
+      }, (saved) => saved.orders.find(o => o.id === orderId)?.splits?.some(sp => sp.id === splitId && sp.paid) === true),
+    [transact],
   );
 
   const clockIn = useCallback(
@@ -2733,7 +2640,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
 
   const resetDemo = useCallback(() => {
     const session = stateRef.current.session;
-    const next = { ...structuredClone(mergeSeedBaseline()), session };
+    const next = { ...createSeedState(), session };
     try {
       clearLegacyOpsKeys();
       writeOpsToStorage(next);
@@ -3002,7 +2909,22 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  return <OpsContext.Provider value={value}>{children}</OpsContext.Provider>;
+  return (
+    <OpsContext.Provider value={value}>
+      <div className="contents" inert={saving}>{children}</div>
+      {saving && (
+        <div role="status" className="fixed inset-0 z-[9999] grid place-items-center bg-black/20">
+          <span className="rounded-xl bg-white px-5 py-3 text-black">Saving…</span>
+        </div>
+      )}
+      {saveError && (
+        <div role="alert" className="fixed inset-x-3 top-4 z-[9999] rounded-xl bg-red-900 p-4 text-white">
+          {saveError}
+          <button className="ml-3 underline" onClick={() => setSaveError("")}>Dismiss</button>
+        </div>
+      )}
+    </OpsContext.Provider>
+  );
 }
 
 export function useOps() {
